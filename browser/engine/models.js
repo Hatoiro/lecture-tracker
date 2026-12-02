@@ -1,8 +1,8 @@
 // 文字起こし・ベクトル化のモデルを使う窓口(本物は worker.js。試験用に、モデルを使わない「模擬」もある)
 export const ASR_MODELS = {
-  high:  { id: "onnx-community/whisper-large-v3-turbo", label: "高精度(Whisper large-v3-turbo)", size: "約1.3GB", needGpu: true },
-  std:   { id: "onnx-community/whisper-small", label: "標準(Whisper small)", size: "約300MB", needGpu: false },
-  light: { id: "onnx-community/whisper-base", label: "軽量(Whisper base)", size: "約100MB", needGpu: false },
+  high:  { id: "onnx-community/whisper-large-v3-turbo", label: "高精度(Whisper large-v3-turbo)", size: "約1.6GB", needGpu: true },
+  std:   { id: "onnx-community/whisper-small", label: "標準(Whisper small)", size: "約400MB", needGpu: false },
+  light: { id: "onnx-community/whisper-base", label: "軽量(Whisper base)", size: "約200MB", needGpu: false },
 };
 export const EMBED_MODEL = "Xenova/paraphrase-multilingual-MiniLM-L12-v2";
 

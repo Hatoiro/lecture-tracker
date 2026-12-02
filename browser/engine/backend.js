@@ -89,6 +89,7 @@ class Backend {
     }
     ls.set("lt-model", key);
     this.modelKey = key;
+    this.progress = null;
     this.state = "loading"; this.error = null;
     this.message = `モデルを準備中…(初回だけダウンロード:${m.size}。2回目からは不要)`;
     this._changed();
@@ -99,8 +100,9 @@ class Backend {
         files.set(p.what + "/" + p.file, [p.loaded || 0, p.total || 0]);
         let a = 0, b = 0;
         for (const [x, y] of files.values()) { a += x; b += y; }
-        this.progress = b ? Math.min(1, a / b) : null;
-        this.message = `モデルをダウンロード中… ${b ? Math.round((a / b) * 100) + "%" : ""}(${(a / 1e6).toFixed(0)} / ${(b / 1e6).toFixed(0)} MB)`;
+        // ファイルは順に見つかるので、全体の大きさは途中で増える。棒は戻さず、文字は「ダウンロード済みの量」で示す
+        this.progress = Math.max(this.progress || 0, b ? Math.min(1, a / b) : 0);
+        this.message = `モデルをダウンロード中…(${(a / 1e6).toFixed(0)} MB 済み/全体 ${m.size})`;
         this._changed();
       } else if (p.status === "ready") {
         this.message = "モデルを動かす準備をしています…(少し時間がかかります)";
