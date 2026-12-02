@@ -80,11 +80,55 @@ class Backend {
   async autoload() {                 // 前回ダウンロードしたモデルが残っていれば、開いた時にすぐ準備する
     await this.env();
     const key = this.defaultModel();
-    if (MOCK_MODELS || await isCached(ASR_MODELS[key].id)) this.loadModels(key);
+    if (!(MOCK_MODELS || await isCached(ASR_MODELS[key].id))) return;
+    if (!(await this._lock(false))) return;      // 別のタブで使っている時は、自動では読み込まない
+    this.loadModels(key);
+  }
+
+  // モデルは大きい(高精度で約1.6GB)ので、同時に使うのは1つのタブだけにする(タブごとに読み込むとメモリが何倍にもなる)
+  // steal=true なら、ほかのタブから使う権利を取り上げる(取り上げられたタブはモデルを片付ける)
+  async _lock(steal) {
+    if (this.holding) return true;
+    if (!navigator.locks) return true;
+    return new Promise((resolve) => {
+      navigator.locks.request("lt-models", steal ? { steal: true } : { ifAvailable: true }, (lock) => {
+        if (!lock) {
+          this.state = "error";
+          this.busyElsewhere = true;
+          this.message = "別のタブ(またはウィンドウ)で講義トラッカーが開いています";
+          this.error = "モデルは大きく、タブごとに読み込むとメモリを何倍も使います。ほかのタブを閉じるか、「このタブで使う」を押してください(ほかのタブではモデルを片付けます)";
+          this._changed();
+          resolve(false);
+          return undefined;
+        }
+        this.holding = true;
+        this.busyElsewhere = false;
+        resolve(true);
+        return new Promise((release) => { this._releaseLock = release; });   // 片付けるまで持ち続ける
+      }).catch(() => {                       // ほかのタブに取り上げられた
+        this.holding = false;
+        if (this.session && !this.session.done) return;   // 授業中なら片付けない(録音を止めない)
+        this.unload("ほかのタブで使い始めたので、このタブのモデルを片付けました");
+      });
+    });
+  }
+
+  unload(message) {
+    if (this.models) this.models.dispose();
+    this.models = null;
+    if (this._releaseLock) { this._releaseLock(); this._releaseLock = null; }
+    this.holding = false;
+    if (!this.session) {
+      this.state = "need";
+      this.message = message || "文字起こしのモデルを選んで「準備する」を押してください";
+      this.error = null;
+      this._changed();
+    }
   }
 
   async loadModels(key) {
     if (this.state === "loading" || this.state === "starting" || this.session) return;
+    if (!(await this._lock(true))) return;
     const m = ASR_MODELS[key];
     await this.env();
     if (!m) return;
@@ -376,6 +420,10 @@ class Backend {
       await db.put("notes", { id: s.notesName, name: s.notesName, md, updated: Date.now(), final: true }).catch(() => {});
       // 自動でダウンロードはしない。要点だけのまとめを画面に出し、保存の仕方を選んでもらう
       const text = await summaryText(s);
+      // 授業が終わったら、すぐにモデルを片付けてメモリを返す(タブを開いたままでも軽くなる)
+      if (this.models) this.models.dispose();
+      if (this._releaseLock) { this._releaseLock(); this._releaseLock = null; }
+      this.holding = false;
       for (const fn of this.finishedHooks) { try { fn(text, s.notesName.replace(/^notes_/, "まとめ_").replace(/\.md$/, "")); } catch (e) { console.warn(e); } }
       await this.mic.close();
       try { if (this.wake) await this.wake.release(); } catch (e) { /* 無視 */ }

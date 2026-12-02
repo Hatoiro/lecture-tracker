@@ -86,7 +86,7 @@ export class PdfView {
       return URL.createObjectURL(blob);
     })();
     this.cache.set(key, p);
-    if (this.cache.size > 300) {                // 古いものから捨てる
+    if (this.cache.size > 40) {                 // 古いものから捨てる(画像をためすぎてメモリを使わないように)
       const [k, v] = this.cache.entries().next().value;
       this.cache.delete(k);
       v.then((u) => URL.revokeObjectURL(u)).catch(() => {});

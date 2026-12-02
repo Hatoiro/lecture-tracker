@@ -53,6 +53,13 @@ export class Models {
     this.ready = true;
     this.label = `${m.label}・${device === "webgpu" ? "GPU" : "CPU"}`;
   }
+  // モデルを片付けて、メモリ(GPUの分も)を返す。もう一度使う時は load から
+  dispose() {
+    if (this.worker) this.worker.terminate();
+    for (const w of this.waiting.values()) w.reject(new Error("モデルを片付けました"));
+    this.waiting.clear();
+    this.worker = null; this.ready = false;
+  }
   async encode(text) { return (await this._call({ type: "embed", texts: [text] })).vecs[0]; }
   async encodeMany(texts) {
     const out = [];
@@ -71,6 +78,7 @@ function hashVec(t) {
 }
 export class MockModels {
   constructor(script) { this.ready = false; this.label = "模擬(テスト用)"; this.script = script || []; this.i = 0; this.onProgress = null; }
+  dispose() { this.ready = false; }
   async load() {
     for (const p of [10, 40, 80, 100]) { if (this.onProgress) this.onProgress({ what: "asr", status: "progress", file: "mock.onnx", progress: p, loaded: p, total: 100 }); await new Promise((r) => setTimeout(r, 50)); }
     this.ready = true;

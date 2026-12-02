@@ -67,7 +67,7 @@ export async function init(LT, problems) {
   function render() {
     const st = LT.state;
     $("su-model-go").disabled = st === "loading" || st === "starting" || st === "started";
-    $("su-model-go").textContent = st === "loading" ? "準備中…" :
+    $("su-model-go").textContent = st === "loading" ? "準備中…" : LT.busyElsewhere ? "このタブで使う" :
       (st === "ready" && LT.modelKey === sel.value) ? "準備できています" :
       (st === "ready" ? "このモデルに切り替える" : "準備する");
     if (st === "ready" && LT.modelKey === sel.value) $("su-model-go").disabled = true;
