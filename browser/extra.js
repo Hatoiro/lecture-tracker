@@ -133,6 +133,43 @@ export async function init(LT, problems) {
   }
   renderNotes();
 
+  // ---- 保存しているもの(大きさ)と、資料の削除 ----
+  const mb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)}GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)}MB` : `${Math.max(1, Math.round(b / 1e3))}KB`);
+  async function renderStore() {
+    const pdfs = (await db.all("pdfs").catch(() => [])).sort((a, b) => b.added - a.added);
+    const notes = await db.all("notes").catch(() => []);
+    const pdfBytes = pdfs.reduce((a, p) => a + p.data.byteLength, 0);
+    const noteBytes = notes.reduce((a, n) => a + new Blob([n.md]).size, 0);
+    let modelBytes = 0;
+    try {
+      const est = await navigator.storage.estimate();
+      modelBytes = Math.max(0, (est.usage || 0) - pdfBytes - noteBytes);
+    } catch (e) { /* 調べられないブラウザもある */ }
+    $("su-store-sum").textContent =
+      `文字起こしのモデル 約${mb(modelBytes)}・資料 ${pdfs.length}個(${mb(pdfBytes)})・ノート ${notes.length}個(${mb(noteBytes)})。` +
+      "どれもパソコンの保存領域(ディスク)に置かれていて、メモリは使いません。メモリを使うのは、授業中に読み込んだモデルだけです。";
+    const box = $("su-store-pdfs");
+    box.textContent = "";
+    for (const p of pdfs) {
+      const row = el("div", "note-item");
+      row.append(el("span", "name", p.name), el("span", "muted when", mb(p.data.byteLength)));
+      const rm = el("button", "btn btn-small", "削除");
+      rm.type = "button";
+      let armed = null;
+      rm.onclick = async () => {
+        if (!armed) { rm.textContent = "もう一度押すと削除"; armed = setTimeout(() => { rm.textContent = "削除"; armed = null; }, 3000); return; }
+        clearTimeout(armed);
+        await LT.removePdf(p.id);
+        try { const st = await (await fetch("/api/setup")).json(); if (window.LT_suFillPdfs) window.LT_suFillPdfs(st.pdfs); } catch (e) { /* そのまま */ }
+        renderStore();
+      };
+      row.append(rm);
+      box.append(row);
+    }
+  }
+  renderStore();
+  $("su-file").addEventListener("change", () => setTimeout(renderStore, 3000));
+
   // ---- 授業中:ノートを保存・閉じる前の確認 ----
   $("btn-save-notes").onclick = async () => {
     const r = await LT.notesNow();

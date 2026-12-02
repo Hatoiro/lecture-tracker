@@ -18,6 +18,18 @@ const MOCK_MODELS = MOCK_PARAM != null;
 const MOCK = MOCK_MODELS && MOCK_PARAM !== "models";
 const KEY_ITEM = "lt-gemini-key";
 const MAX_FILES = 6;
+export const KEEP_NOTES = 3;           // ノートは新しいものから3つだけ残す
+
+// 古いノートを捨てる(授業中のノートは消さない)
+export async function pruneNotes(keepId = null) {
+  const items = (await db.all("notes").catch(() => [])).sort((a, b) => b.updated - a.updated);
+  for (const n of items.slice(KEEP_NOTES)) if (n.id !== keepId) await db.del("notes", n.id).catch(() => {});
+}
+
+// ブラウザの空きが少なくなった時に、資料やノートを勝手に消されないようにお願いする(Chrome は使っているサイトなら黙って認める)
+export async function askPersist() {
+  try { if (navigator.storage && navigator.storage.persist && !(await navigator.storage.persisted())) await navigator.storage.persist(); } catch (e) { /* 使えなくても動く */ }
+}
 const MAX_UPLOAD = 200 * 1024 * 1024;
 const MIC_HELP = [
   "ブラウザのアドレス欄の左(鍵やマイクの印)を押して、このページのマイクを「許可」にする",
@@ -197,6 +209,7 @@ class Backend {
     const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     await readPdf(name, data);                     // 読めるか先に確かめる
     await db.put("pdfs", { id, name, data, added: Date.now() });
+    askPersist();
     return id;
   }
 
@@ -339,6 +352,8 @@ class Backend {
     this.views = pdfs.map((p) => new PdfView(p));
     this.info = { mode: "live", notes: null, notes_name: notesName, source: null, can_mic: true, auto_exit: false,
                   mic: micName, engine: this.models.label };
+    askPersist();
+    pruneNotes();
     s.onNotes = (md, final) => {
       db.put("notes", { id: notesName, name: notesName, md, updated: Date.now(), final: !!final }).catch(() => {});
     };
@@ -418,6 +433,7 @@ class Backend {
       await s.finish();
       const md = await s.notesText(true);
       await db.put("notes", { id: s.notesName, name: s.notesName, md, updated: Date.now(), final: true }).catch(() => {});
+      await pruneNotes(s.notesName);
       // 自動でダウンロードはしない。要点だけのまとめを画面に出し、保存の仕方を選んでもらう
       const text = await summaryText(s);
       // 授業が終わったら、すぐにモデルを片付けてメモリを返す(タブを開いたままでも軽くなる)

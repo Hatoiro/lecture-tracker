@@ -948,6 +948,7 @@ function suDrawList() {
   suMarkList();
 }
 
+window.LT_suFillPdfs = (list) => suFillPdfs(list);
 function suFillPdfs(list, pick) {
   SU.files = list;
   const known = new Set(list.map((p) => p.path));

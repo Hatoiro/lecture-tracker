@@ -59,6 +59,7 @@ def build_js():
     s = sub(s, '(slides フォルダに保存)', '(このブラウザの中に保存)', n)
     # マイクの一覧を、ブラウザ版の部品(extra.js)からも作り直せるようにする(マイクを許可した直後など)
     s = sub(s, "async function suSetMic(index) {", "window.LT_suMics = () => suMics();\nasync function suSetMic(index) {", n)
+    s = sub(s, "function suFillPdfs(list, pick) {", "window.LT_suFillPdfs = (list) => suFillPdfs(list);\nfunction suFillPdfs(list, pick) {", n)
     s = sub(s, '"APIキーが未設定です"', '"AI要約はオフです(設定画面でオンにできます)"', n)
     return s
 
@@ -98,8 +99,14 @@ def build_html():
     </form>
 
     <section class="notes-box" aria-labelledby="su-notes-title">
-      <h2 id="su-notes-title">これまでのノート<span class="muted legend-sub">このブラウザに保存されています</span></h2>
+      <h2 id="su-notes-title">これまでのノート<span class="muted legend-sub">新しい3つだけ残し、古いものは自動で削除します</span></h2>
       <div id="su-notes"><p class="muted">まだありません</p></div>
+    </section>
+
+    <section class="notes-box" aria-labelledby="su-store-title">
+      <h2 id="su-store-title">このブラウザに保存しているもの</h2>
+      <p class="muted" id="su-store-sum"></p>
+      <div id="su-store-pdfs"></div>
     </section>
 
     <p class="muted foot">講義トラッカー(ブラウザ版)。資料・ノート・APIキーは、このブラウザの中にだけ保存されます。
