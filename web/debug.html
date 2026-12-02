@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>講義トラッカー(確認用)</title>
+<style>
+  /* ステップ3の確認用ページ。本番の画面はステップ4で作る */
+  :root {
+    --bg: #191918; --panel: #222221; --line: #3D3D3A; --text: #F2F2F2; --sub: #BDBDBD;
+    --blue: #7096F8; --green: #51B883; --yellow: #F4C83A; --red: #FF9B9B;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.7 "Noto Sans JP", system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 16px; align-items: center;
+           padding: 16px 24px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 18px; margin: 0; }
+  .pill { padding: 4px 16px; border-radius: 20px; border: 1px solid var(--line); font-weight: 700; }
+  .pill.live { color: #7DD3A6; border-color: var(--green); }
+  .pill.off { color: var(--text); }
+  .pill.paused { color: #F7D873; border-color: var(--yellow); }
+  .conn { font-size: 14px; color: var(--sub); }
+  .page { font: 700 24px "Noto Sans Mono", monospace; }
+  main { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 24px; padding: 24px; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 24px; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px 24px; border-bottom: 1px solid #2E2E2C; }
+  button, input { font: inherit; }
+  button { height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid #5C5C58;
+           background: #2B2B29; color: var(--text); font-weight: 700; cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 4px solid #FFD43D; outline-offset: 2px; box-shadow: 0 0 0 2px #000; }
+  input[type=number] { width: 88px; height: 44px; border-radius: 8px; border: 1px solid #5C5C58;
+                       background: #191918; color: var(--text); padding: 0 8px; }
+  #feed { max-height: 70vh; overflow-y: auto; }
+  .span { padding: 8px 0 16px; border-top: 1px solid #2E2E2C; }
+  .meta { font-size: 14px; color: #A3A3A3; display: flex; gap: 16px; flex-wrap: wrap; }
+  .tag { font-weight: 700; color: #C5D7FB; }
+  .tag.off { color: var(--sub); }
+  #log { font-size: 14px; color: var(--sub); max-height: 70vh; overflow-y: auto; }
+  #log div { padding: 4px 0; border-top: 1px solid #2E2E2C; }
+  .warn { color: var(--red); }
+</style>
+</head>
+<body>
+<header>
+  <h1>講義トラッカー <span class="conn">(確認用の画面)</span></h1>
+  <span id="pill" class="pill">接続中…</span>
+  <span class="page" id="page">-</span>
+  <span class="conn" id="info"></span>
+  <span class="conn" id="conn"></span>
+</header>
+<div class="controls">
+  <button id="pause">一時停止</button>
+  <button id="off">いまはスライド外</button>
+  <button id="prev" aria-label="前のページに修正">‹ 前</button>
+  <button id="next" aria-label="次のページに修正">次 ›</button>
+  <label for="goto" class="conn" style="align-self:center">ページ</label>
+  <input id="goto" type="number" min="1" inputmode="numeric">
+  <button id="go">移動</button>
+  <button data-speed="20">20秒</button><button data-speed="25">25秒</button><button data-speed="30">30秒</button>
+  <button id="ai">いまのページをAI要約</button>
+</div>
+<main>
+  <section>
+    <h2>ライブ書き起こし(新しい順)</h2>
+    <div id="feed" tabindex="0" aria-label="書き起こし"></div>
+  </section>
+  <section>
+    <h2>できごと</h2>
+    <div id="log" aria-live="polite"></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const state = { status: null, spans: new Map() };
+const label = (p) => (p == null ? "スライド外" : "p." + p);
+const hhmmss = (t) => (t || "").slice(11, 19);
+
+function setStatus(st) {
+  state.status = st;
+  const names = { live: "録音中", off: "スライド外", paused: "一時停止中" };
+  const live = state.replay ? "再生中" : "録音中";
+  const text = st.finished ? "終了" : st.mode === "live" ? live : names[st.mode];
+  $("pill").textContent = text + ` · ${st.chunk_seconds}秒ごと`;
+  $("pill").className = "pill " + st.mode;
+  $("page").textContent = label(st.page) + ` / ${st.pages}`;
+  $("pause").textContent = st.mode === "paused" ? "再開" : "一時停止";
+}
+
+function renderSpan(sp) {
+  let el = document.getElementById("span-" + sp.id);
+  if (!el) {
+    el = document.createElement("div");
+    el.className = "span";
+    el.id = "span-" + sp.id;
+    $("feed").prepend(el);
+  }
+  const why = sp.reason === "spoken" ? " · 先生が言った番号" : sp.reason === "rescue" ? " · 迷子から復帰" : "";
+  el.innerHTML = "";
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  meta.innerHTML = `<span>${hhmmss(sp.time)}</span><span class="tag ${sp.page == null ? "off" : ""}"></span>` +
+                   `<span>類似度 ${sp.cos.toFixed(2)} · 用語 ${sp.hits}${why}</span>`;
+  meta.querySelector(".tag").textContent = label(sp.page);
+  const text = document.createElement("div");
+  text.textContent = sp.text;                 // 書き起こしは文字としてだけ表示する
+  el.append(meta, text);
+}
+
+function log(text, warn) {
+  const d = document.createElement("div");
+  if (warn) d.className = "warn";
+  d.textContent = new Date().toLocaleTimeString("ja-JP") + "  " + text;
+  $("log").prepend(d);
+}
+
+function onMessage(m) {
+  if (m.status) setStatus(m.status);
+  switch (m.type) {
+    case "hello":
+      state.replay = m.info.mode === "replay";
+      setStatus(m.status);
+      $("feed").innerHTML = "";
+      m.spans.forEach(renderSpan);
+      $("info").textContent = (m.info.mode === "replay" ? `再生:${m.info.source}` : `マイク:${m.info.mic || "未接続"}`) +
+                              ` · ${m.deck.name}`;
+      if (!m.quiet) log("つながりました");
+      break;
+    case "span": renderSpan(m.span); break;
+    case "switched":
+      (m.recent || []).forEach(renderSpan);
+      log((m.how === "manual" ? "手動で " : m.reason === "spoken" ? "先生が言った番号で " :
+           m.reason === "rescue" ? "迷子から復帰して " : "") + label(m.page) + " に切り替え" +
+          (m.finished ? `(終わった区間:${m.finished.label}・発言${m.finished.n}件)` : ""));
+      break;
+    case "ai_done": log(`AI要約ができました:${m.label}「${m.data.title || ""}」`); break;
+    case "ai_failed": log(`AI要約に失敗:${m.label}:${m.error}`, true); break;
+    case "paused": log("一時停止しました"); break;
+    case "resumed": log("再開しました"); break;
+    case "speed": log(`${m.seconds}秒ごとに区切ります`); break;
+    case "mic_error": if (m.first) log("マイクを開けませんでした:" + m.error + "\n" + m.help.join("\n"), true); break;
+  }
+}
+
+async function command(body) {
+  const r = await fetch("/api/command", { method: "POST", headers: { "Content-Type": "application/json" },
+                                          body: JSON.stringify(body) });
+  const j = await r.json();
+  if (j.result !== "ok") log(`操作「${body.action}」:${j.result}`, j.result !== "same");
+  if (j.status) setStatus(j.status);
+}
+
+$("pause").onclick = () => command({ action: "toggle_pause" });
+$("off").onclick = () => command({ action: "off" });
+$("prev").onclick = () => command({ action: "page", page: Math.max(1, (state.status.anchor || 1) - 1) });
+$("next").onclick = () => command({ action: "page", page: Math.min(state.status.pages, (state.status.anchor || 0) + 1) });
+$("go").onclick = () => command({ action: "page", page: Number($("goto").value) });
+$("ai").onclick = () => command({ action: "ai" });
+document.querySelectorAll("[data-speed]").forEach((b) => b.onclick = () => command({ action: "speed", seconds: Number(b.dataset.speed) }));
+
+// 通知(WebSocket)が使えない間は、2秒ごとに状態を取りに行って画面を更新する
+let polling = null;
+async function poll() {
+  try {
+    const st = await (await fetch("/api/state")).json();
+    onMessage({ type: "hello", ...st, quiet: true });
+  } catch (e) {
+    $("conn").textContent = "サーバーが止まっています(ターミナルで app.py が動いているか確認してください)";
+  }
+}
+function connect() {
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => { $("conn").textContent = ""; clearInterval(polling); polling = null; };
+  ws.onmessage = (e) => onMessage(JSON.parse(e.data));
+  ws.onclose = () => {
+    $("conn").textContent = "すぐに届く通知が使えないため、2秒ごとに更新しています";
+    if (!polling) { poll(); polling = setInterval(poll, 2000); }
+    setTimeout(connect, 5000);
+  };
+}
+connect();
+</script>
+</body>
+</html>

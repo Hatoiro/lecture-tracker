@@ -1,0 +1,20 @@
+# タグ(例: v1.0)を付けて push すると、Mac でも開ける実行権限つきの ZIP を作って、Releases に載せる
+# ※ GitHub の「Download ZIP」は実行権限が外れるため、Mac の「はじめる.command」が開けないことがある
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: ZIP を作る(実行権限を保つ)
+        run: |
+          chmod +x "はじめる.command"
+          zip -r -X lecture-tracker.zip . -x ".git/*" ".github/*" "notes/*" "slides/*" ".env" ".venv/*" "venv/*" "__pycache__/*" "*/__pycache__/*" "browser/*"
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: lecture-tracker.zip

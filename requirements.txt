@@ -1,0 +1,21 @@
+# 講義トラッカーに必要なライブラリ
+#   ふつうは「はじめる.command」(Mac)/「はじめる.bat」(Windows)が、初回に自動で入れる
+#   手で入れる時: pip install -r requirements.txt
+#   ※ 「; 」のうしろは、そのパソコンの種類の時だけ入れる、という条件
+
+# Intel の Mac だけ、torch の都合で numpy 1 系にする
+numpy ; sys_platform != "darwin" or platform_machine != "x86_64"
+numpy<2 ; sys_platform == "darwin" and platform_machine == "x86_64"
+
+sounddevice            # マイク録音
+pymupdf                # PDFの文字・画像の取り出し
+
+# 文字起こし(どちらもパソコンの中で処理し、音声は外へ送らない)
+mlx-whisper ; sys_platform == "darwin" and platform_machine == "arm64"      # Apple Silicon の Mac
+faster-whisper ; sys_platform != "darwin" or platform_machine != "arm64"    # Windows・Intel Mac・Linux
+
+sentence-transformers  # 文章をベクトルにする(ページ判定・話題の区切り・要点の抜き出し)
+certifi                # AI要約の通信で使う証明書(SSLエラー対策)
+fastapi                # 画面(Web版)のサーバー
+uvicorn                # 画面(Web版)のサーバーを動かす
+websockets             # 画面へすぐに通知を送る

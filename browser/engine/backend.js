@@ -1,0 +1,489 @@
+// ブラウザ版の「サーバー役」:Python 版の web/server.py・web/launcher.py の代わりに、ブラウザの中で動く
+// 画面(app.js)は Python 版と同じものを使い、/api/… への問い合わせと通知(WebSocket)を、ここで受ける
+import { geminiCaller } from "./ai.js";
+import { config } from "./config.js";
+import { Mic, MockMic, askPermission, listMics } from "./mic.js";
+import { ASR_MODELS, Models, MockModels, hasWebGPU, isCached } from "./models.js";
+import { PdfView, readPdf } from "./pdfdeck.js";
+import { eventJson, groupJson, stateJson, statusJson } from "./serialize.js";
+import { Session } from "./session.js";
+import { SlideDeck, guessMode } from "./slides.js";
+import * as db from "./store.js";
+import { cleanTranscript } from "./text.js";
+
+const MOCK = new URLSearchParams(location.search).has("mock");
+const KEY_ITEM = "lt-gemini-key";
+const MAX_FILES = 6;
+const MAX_UPLOAD = 200 * 1024 * 1024;
+const MIC_HELP = [
+  "ブラウザのアドレス欄の左(鍵やマイクの印)を押して、このページのマイクを「許可」にする",
+  "パソコンの設定で、ブラウザ(Chrome・Edge など)にマイクの使用を許可する(Mac:システム設定 → プライバシーとセキュリティ → マイク)",
+  "ZoomやTeamsなど、マイクを使っている他のアプリを閉じる",
+  "画面の「マイク」欄で、別のマイクを選んでみる",
+];
+const ls = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* 保存できなくても動く */ } },
+};
+const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const p2 = (n) => String(n).padStart(2, "0");
+const stamp = (d) => `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}_${p2(d.getHours())}${p2(d.getMinutes())}`;
+
+export function downloadText(name, text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+class Backend {
+  constructor() {
+    this.state = "need";            // need(モデル未準備)→ loading → ready → starting → started / error
+    this.message = "文字起こしのモデルを選んで「準備する」を押してください";
+    this.error = null;
+    this.progress = null;
+    this.models = null;
+    this.mic = MOCK ? new MockMic() : new Mic();
+    this.micDevices = [];
+    this.micIndex = null;
+    this.session = null;
+    this.info = {};
+    this.views = [];
+    this.parsed = new Map();         // PDF の id → readPdf の結果
+    this.sockets = new Set();
+    this.queue = Promise.resolve();  // 通知は順番どおりに送る
+    this.listeners = [];             // 状態の変化を知らせる(はじめる画面の表示用)
+    this.webgpu = null;
+  }
+
+  // ---------------- モデル ----------------
+  async env() {
+    if (this.webgpu == null) this.webgpu = MOCK ? false : await hasWebGPU();
+    return { webgpu: this.webgpu };
+  }
+
+  defaultModel() {
+    const saved = ls.get("lt-model");
+    if (saved && ASR_MODELS[saved] && (!ASR_MODELS[saved].needGpu || this.webgpu)) return saved;
+    return this.webgpu ? "high" : "std";
+  }
+
+  async autoload() {                 // 前回ダウンロードしたモデルが残っていれば、開いた時にすぐ準備する
+    await this.env();
+    const key = this.defaultModel();
+    if (MOCK || await isCached(ASR_MODELS[key].id)) this.loadModels(key);
+  }
+
+  async loadModels(key) {
+    if (this.state === "loading" || this.state === "starting" || this.session) return;
+    const m = ASR_MODELS[key];
+    await this.env();
+    if (!m) return;
+    if (m.needGpu && !this.webgpu) {
+      this.error = "このブラウザでは GPU(WebGPU)が使えないため、高精度のモデルは使えません。「標準」か「軽量」を選んでください";
+      this.state = "error"; this.message = "モデルを準備できませんでした"; this._changed();
+      return;
+    }
+    ls.set("lt-model", key);
+    this.modelKey = key;
+    this.state = "loading"; this.error = null;
+    this.message = `モデルを準備中…(初回だけダウンロード:${m.size}。2回目からは不要)`;
+    this._changed();
+    const files = new Map();
+    const models = MOCK ? new MockModels(window.LT_MOCK_SCRIPT) : (this.models || new Models());
+    models.onProgress = (p) => {
+      if (p.status === "progress" && p.file) {
+        files.set(p.what + "/" + p.file, [p.loaded || 0, p.total || 0]);
+        let a = 0, b = 0;
+        for (const [x, y] of files.values()) { a += x; b += y; }
+        this.progress = b ? Math.min(1, a / b) : null;
+        this.message = `モデルをダウンロード中… ${b ? Math.round((a / b) * 100) + "%" : ""}(${(a / 1e6).toFixed(0)} / ${(b / 1e6).toFixed(0)} MB)`;
+        this._changed();
+      } else if (p.status === "ready") {
+        this.message = "モデルを動かす準備をしています…(少し時間がかかります)";
+        this._changed();
+      }
+    };
+    try {
+      await models.load(key, this.webgpu && !MOCK ? "webgpu" : "wasm");
+      this.models = models;
+      this.state = "ready"; this.message = "準備できました"; this.progress = null;
+    } catch (e) {
+      this.state = "error"; this.message = "モデルを準備できませんでした"; this.progress = null;
+      this.error = String(e.message || e) + "(インターネット接続を確認して、もう一度「準備する」を押してください)";
+    }
+    this._changed();
+  }
+
+  onChange(fn) { this.listeners.push(fn); }
+  _changed() { for (const fn of this.listeners) { try { fn(); } catch (e) { console.warn(e); } } }
+
+  // ---------------- 資料(このブラウザの中に保存)----------------
+  async listPdfs() {
+    const items = await db.all("pdfs").catch(() => []);
+    items.sort((a, b) => b.added - a.added);
+    return items.map((p) => ({ name: p.name, path: p.id }));
+  }
+
+  async parse(id) {
+    if (!this.parsed.has(id)) {
+      const rec = await db.get("pdfs", id);
+      if (!rec) throw new Error("その資料が見つかりません(もう一度追加してください)");
+      this.parsed.set(id, readPdf(rec.name, rec.data));
+    }
+    try { return await this.parsed.get(id); } catch (e) { this.parsed.delete(id); throw new Error("このPDFは読み込めませんでした"); }
+  }
+
+  async addPdf(name, file) {
+    const data = await file.arrayBuffer();
+    const head = new TextDecoder().decode(new Uint8Array(data.slice(0, 4)));
+    if (head !== "%PDF") throw new Error("PDFファイルではありません");
+    if (data.byteLength > MAX_UPLOAD) throw new Error("ファイルが大きすぎます(200MBまで)");
+    const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    await readPdf(name, data);                     // 読めるか先に確かめる
+    await db.put("pdfs", { id, name, data, added: Date.now() });
+    return id;
+  }
+
+  async removePdf(id) { await db.del("pdfs", id); this.parsed.delete(id); }
+
+  // ---------------- マイク ----------------
+  async mics() {
+    if (MOCK) return { enabled: true, devices: [{ index: 0, name: "模擬マイク", default: true }], current: 0 };
+    try { this.micDevices = await listMics(); } catch (e) { this.micDevices = []; }
+    if (this.micDevices.length && this.micDevices.every((d) => !d.name || d.name.startsWith("マイク "))) {
+      // まだマイクの使用を許可していないと、名前が分からない
+      return { enabled: true, devices: this.micDevices, current: this.micIndex ?? 0, need_permission: true };
+    }
+    if (this.micIndex == null || this.micIndex >= this.micDevices.length) {
+      const saved = ls.get("lt-mic-name");
+      const i = this.micDevices.findIndex((d) => d.name === saved);
+      this.micIndex = i >= 0 ? i : 0;
+    }
+    return { enabled: true, devices: this.micDevices, current: this.micIndex, name: this.micDevices[this.micIndex]?.name };
+  }
+
+  async selectMic(index) {
+    if (MOCK) return [true, "模擬マイク"];
+    if (!this.micDevices.length) this.micDevices = await listMics();
+    const d = this.micDevices[index];
+    if (!d) return [false, "マイクの番号が正しくありません"];
+    this.micIndex = index;
+    ls.set("lt-mic-name", d.name);
+    if (this.session) {
+      try {
+        const name = await this.mic.open(d.id);
+        this.info.mic = name;
+        return [true, name];
+      } catch (e) { return [false, `このマイクは使えませんでした:${e.message}`]; }
+    }
+    return [true, d.name];
+  }
+
+  // ---------------- APIキー(任意・このブラウザにだけ保存)----------------
+  get key() { return (ls.get(KEY_ITEM) || "").trim(); }
+  saveKey(key) {
+    key = (key || "").trim();
+    if (!key) { ls.set(KEY_ITEM, null); return; }
+    if (!/^[A-Za-z0-9_.\-]{20,300}$/.test(key)) throw new Error("キーの形が正しくありません(英数字と - _ . だけの、20文字以上)");
+    ls.set(KEY_ITEM, key);
+  }
+
+  status() {
+    return {
+      engine: this.models && this.models.ready ? this.models.label : null,
+      started: !!this.session, state: this.state, message: this.message, error: this.error, progress: this.progress,
+      has_key: !!this.key, key_name: "Gemini APIキー",
+      defaults: { seconds: config.CHUNK_SECONDS, ai: config.AI_DEFAULT && !!this.key, deck_mode: config.DECK_MODE, save_audio: false },
+      limits: { min: config.CHUNK_MIN, max: config.CHUNK_MAX },
+    };
+  }
+
+  // ---------------- 授業を始める ----------------
+  async start(opts) {
+    if (this.state !== "ready") return ["busy", "モデルの準備ができていません。先に「準備する」を押してください"];
+    const raw = Array.isArray(opts.paths) ? opts.paths.filter(Boolean) : [];
+    if (raw.length > MAX_FILES) return ["invalid", `資料は ${MAX_FILES} 個までです`];
+    if (new Set(raw).size !== raw.length) return ["invalid", "同じ資料が2回選ばれています"];
+    const mode = opts.deck_mode || config.DECK_MODE;
+    if (!["auto", "slides", "sections"].includes(mode)) return ["invalid", "資料の種類が正しくありません"];
+    const seconds = Number(opts.seconds || config.CHUNK_SECONDS);
+    if (!(seconds >= config.CHUNK_MIN && seconds <= config.CHUNK_MAX)) return ["invalid", `区切りは ${config.CHUNK_MIN}〜${config.CHUNK_MAX} 秒で選んでください`];
+    let pdfs;
+    try { pdfs = await Promise.all(raw.map((id) => this.parse(id))); } catch (e) { return ["invalid", e.message]; }
+    let start = null;
+    if (pdfs.length === 1 && opts.start !== "" && opts.start != null) {
+      start = Number(opts.start);
+      if (!Number.isInteger(start) || start < 1 || start > pdfs[0].pages.length) return ["invalid", `開始ページは 1〜${pdfs[0].pages.length} で入力してください`];
+      start -= 1;
+    }
+    // マイクを開く(ブラウザが許可を求めることがある)
+    const dev = this.micDevices[this.micIndex ?? 0];
+    let micName;
+    try { micName = await this.mic.open(dev && dev.id); } catch (e) {
+      return ["invalid", `マイクを開けませんでした:${e.message}\n` + MIC_HELP.map((h, i) => `${i + 1}. ${h}`).join("\n")];
+    }
+    this.state = "starting"; this.message = "授業の準備をしています…"; this._changed();
+    this._build(pdfs, mode, start, seconds, !!opts.ai, micName).catch((e) => {
+      this.state = "ready"; this.message = `授業を始められませんでした:${e.message}`;
+      this.mic.close();
+      this._changed();
+    });
+    return ["ok", null];
+  }
+
+  async _build(pdfs, mode, start, seconds, useAi, micName) {
+    const deck = pdfs.length ? SlideDeck.fromPdfs(pdfs, mode) : SlideDeck.empty();
+    if (pdfs.length && start != null) start = deck.unitOfPage(start);
+    const now = new Date();
+    const stem = !pdfs.length ? "資料なし" : pdfs[0].name.replace(/\.pdf$/i, "") + (pdfs.length > 1 ? `_他${pdfs.length - 1}` : "");
+    const notesName = `notes_${stem}_${stamp(now)}.md`;
+    const aiCall = useAi && this.key && config.AI_SUMMARY ? geminiCaller(this.key) : null;
+    const s = await new Session(deck, this.models, { startPage: start, chunkSeconds: seconds, notesName,
+                                                     useAi: !!aiCall, aiCall }).init();
+    this.views = pdfs.map((p) => new PdfView(p));
+    this.info = { mode: "live", notes: null, notes_name: notesName, source: null, can_mic: true, auto_exit: false,
+                  mic: micName, engine: this.models.label };
+    s.onNotes = (md, final) => {
+      db.put("notes", { id: notesName, name: notesName, md, updated: Date.now(), final: !!final }).catch(() => {});
+    };
+    s.subscribe((event, data) => this._publish(event, data));
+    this.session = s;
+    s.start();
+    this.state = "started"; this.message = "授業を始めました";
+    this._changed();
+    this._keepAwake();
+    this._listen();
+  }
+
+  async _keepAwake() {               // 授業中に画面が消えて録音が止まらないように
+    try { this.wake = await navigator.wakeLock.request("screen"); } catch (e) { /* 使えないブラウザもある */ }
+    document.addEventListener("visibilitychange", async () => {
+      if (document.visibilityState === "visible" && this.session && !this.session.done) {
+        try { this.wake = await navigator.wakeLock.request("screen"); } catch (e) { /* 無視 */ }
+      }
+    });
+  }
+
+  // 録音 → 文字起こし → 判定、を繰り返す(Python 版の core/listener.py)
+  async _listen() {
+    const s = this.session;
+    let failures = 0, slow = 0;
+    while (!s.shutting_down) {
+      if (s.paused) { this.mic.clear(); await sleep(300); continue; }
+      const epoch = s.pause_epoch;
+      let audio;
+      try {
+        audio = await this.mic.take(s.chunk_seconds);
+        failures = 0;
+      } catch (e) {
+        s.emit("mic_error", { error: e.message, first: failures % 12 === 0 });
+        failures++;
+        await sleep(5000);
+        const dev = this.micDevices[this.micIndex ?? 0];
+        try { this.info.mic = await this.mic.open(dev && dev.id); } catch (e2) { /* 次の回に再試行 */ }
+        continue;
+      }
+      if (!audio || epoch !== s.pause_epoch || s.paused) continue;
+      let sum = 0;
+      for (let i = 0; i < audio.length; i++) sum += Math.abs(audio[i]);
+      if (sum / audio.length < config.SILENCE_THRESHOLD) { s.emit("silence"); continue; }
+      const t0 = performance.now();
+      let text;
+      try { text = cleanTranscript(await this.models.transcribe(audio)); } catch (e) {
+        console.warn("文字起こしに失敗しました", e);
+        continue;
+      }
+      const t1 = performance.now();
+      await s.handleTranscript(text, epoch);
+      const tAsr = (t1 - t0) / 1000, tJudge = (performance.now() - t1) / 1000;
+      // 録音は止めずに続けているので、遅れは「たまった音」でわかる
+      if (tAsr + tJudge > s.chunk_seconds * 0.9 || this.mic.backlog > s.chunk_seconds * 1.5) {
+        slow++;
+        if (slow === 3 || slow === 30) s.emit("slow", { asr: Math.round(tAsr * 10) / 10, judge: Math.round(tJudge * 10) / 10, chunk: s.chunk_seconds });
+      } else slow = 0;
+    }
+  }
+
+  _publish(event, data) {
+    const s = this.session;
+    this.queue = this.queue.then(async () => {
+      const msg = await eventJson(s, event, data, MIC_HELP);
+      if (event === "finished") msg.notes = this.info.notes;
+      for (const ws of this.sockets) ws._deliver(msg);
+    }).catch((e) => console.warn("通知の作成でエラー", e));
+  }
+
+  async finish() {
+    const s = this.session;
+    if (s.shutting_down) return "same";
+    this.mic.cancel();
+    this.info.notes = `${s.notesName}(ダウンロードフォルダ。設定画面の「これまでのノート」からも取り出せます)`;
+    (async () => {
+      s.onNotes = null;
+      await s.finish();
+      const md = await s.notesText(true);
+      await db.put("notes", { id: s.notesName, name: s.notesName, md, updated: Date.now(), final: true }).catch(() => {});
+      downloadText(s.notesName, md);
+      await this.mic.close();
+      try { if (this.wake) await this.wake.release(); } catch (e) { /* 無視 */ }
+    })();
+    return "ok";
+  }
+
+  // ---------------- /api/… への問い合わせ ----------------
+  async handle(method, url, body) {
+    const u = new URL(url, location.href);
+    const p = u.pathname.replace(/^.*?\/api\//, "/api/");
+    const q = u.searchParams;
+    if (!this.session && !p.startsWith("/api/setup")) return json({ error: "not_started" }, 409);
+    const s = this.session;
+
+    // はじめる画面
+    if (p === "/api/setup" && method === "GET") return json({ ...this.status(), pdfs: await this.listPdfs() });
+    if (p === "/api/setup/mics") return json(await this.mics());
+    if (p === "/api/setup/mic") {
+      const [ok, detail] = await this.selectMic(Number(body.device));
+      return json(ok ? { result: "ok", mic: detail } : { result: "invalid", error: detail }, ok ? 200 : 400);
+    }
+    if (p === "/api/setup/pdf") {
+      try {
+        const pdf = await this.parse(q.get("path"));
+        return json({ pages: pdf.pages.length, guess: guessMode(pdf.pages) });
+      } catch (e) { return json({ error: e.message }, 400); }
+    }
+    if (p === "/api/setup/upload") {
+      if (this.session) return json({ error: "いまは使えません" }, 409);
+      try { return json({ path: await this.addPdf(q.get("name") || "slides.pdf", body) }); } catch (e) { return json({ error: e.message }, 400); }
+    }
+    if (p === "/api/setup/key") {
+      try { this.saveKey(body.key); return json({ result: "ok" }); } catch (e) { return json({ error: e.message }, 400); }
+    }
+    if (p === "/api/setup/start") {
+      if (this.session) return json({ result: "busy", error: "すでに始まっています" }, 409);
+      const [result, error] = await this.start(body || {});
+      return json({ result, error }, result === "ok" ? 200 : result === "busy" ? 409 : 400);
+    }
+
+    // 授業中
+    if (p === "/api/state") return json({ ...(await stateJson(s)), info: this.info });
+    if (p === "/api/mics") return json(await this.mics());
+    let m;
+    if ((m = p.match(/^\/api\/groups\/(\d+)$/))) {
+      const key = Number(m[1]);
+      const groups = s.getGroups();
+      const i = groups.findIndex((g) => g.key === key);
+      if (i < 0) return json({ error: "その区間はありません" }, 404);
+      return json(await groupJson(s, groups[i], i < groups.length - 1));
+    }
+    if ((m = p.match(/^\/api\/pages\/(\d+)$/))) {
+      const n = Number(m[1]);
+      if (!(n >= 1 && n <= s.deck.length)) return json({ error: `${n} 番はありません` }, 404);
+      const u2 = s.deck.units[n - 1];
+      return json({ page: n, text: s.deck.texts[n - 1], pdf_page: u2.page + 1, rect: u2.rect, title: u2.title, src: u2.src || 0 });
+    }
+    if ((m = p.match(/^\/api\/pages\/(\d+)\/terms$/))) return json(this.terms(Number(m[1]), Number(q.get("limit") || 8)));
+    if (p === "/api/topic") {
+      const groups = s.getGroups();
+      if (!groups.length) return json({ label: null, keywords: [] });
+      const g = Session.snapshot(groups[groups.length - 1]);
+      return json({ label: g.label, keywords: s.keywords(g) });
+    }
+    if (p === "/api/command") return json(...(await this.command(body || {})));
+    return json({ error: "not_found" }, 404);
+  }
+
+  terms(n, limit) {
+    const s = this.session, deck = s.deck;
+    if (!(n >= 1 && n <= deck.length)) return { error: "ページがありません" };
+    const spoken = s.spans.filter((x) => x.page === n - 1).map((x) => x.text).join(" ");
+    const terms = deck.terms[n - 1].filter((t) => [...t].length >= 3 && deck.term_idf.get(t) >= config.TERM_MIN_IDF);
+    terms.sort((a, b) => deck.term_idf.get(b) * (1 + 0.1 * b.length) - deck.term_idf.get(a) * (1 + 0.1 * a.length));
+    const picked = [];
+    for (const t of terms) if (!picked.some((p) => p.includes(t))) picked.push(t);
+    const unit = deck.units[n - 1];
+    const view = this.views[unit.src || 0];
+    const where = (t) => {
+      if (!view || !spoken.includes(t)) return [];
+      let rs = view.rects(unit.page + 1, t);
+      if (unit.rect) rs = rs.filter((r) => r[1] >= unit.rect[1] - 0.01 && r[3] <= unit.rect[3] + 0.01);
+      return rs;
+    };
+    return { page: n, terms: picked.slice(0, limit).map((t) => ({ term: t, spoken: spoken.includes(t), rects: where(t) })) };
+  }
+
+  async command(b) {
+    const s = this.session;
+    const a = b.action;
+    let result;
+    if (a === "pause") result = s.setPause(true);
+    else if (a === "resume") result = s.setPause(false);
+    else if (a === "toggle_pause") result = s.setPause(!s.paused);
+    else if (a === "off") result = s.setOff();
+    else if (a === "split") result = s.splitTopic();
+    else if (a === "page") result = Number.isInteger(Number(b.page)) ? s.setPage(Number(b.page) - 1) : "invalid";
+    else if (a === "speed") result = s.setSpeed(Number(b.seconds)) ? "ok" : "invalid";
+    else if (a === "ai") result = s.requestLiveAi();
+    else if (a === "mic") {
+      const [ok, detail] = await this.selectMic(Number(b.device));
+      return ok ? [{ result: "ok", mic: detail, status: statusJson(s) }] : [{ result: "invalid", error: detail }, 400];
+    } else if (a === "finish") result = await this.finish();
+    else return [{ result: "unknown", error: `知らない操作です:${a}` }, 400];
+    if (a === "pause" || a === "toggle_pause") { if (s.paused) this.mic.cancel(); }
+    return [{ result, status: statusJson(s) }, result === "invalid" ? 400 : 200];
+  }
+
+  // 通知の窓口(WebSocket の代わり)
+  socket() {
+    const sock = {
+      onopen: null, onmessage: null, onclose: null,
+      _deliver: (msg) => { if (sock.onmessage) sock.onmessage({ data: JSON.stringify(msg) }); },
+      close: () => this.sockets.delete(sock),
+    };
+    setTimeout(async () => {
+      if (!this.session) { if (sock.onclose) sock.onclose({}); return; }
+      if (sock.onopen) sock.onopen({});
+      this.queue = this.queue.then(async () => {
+        const st = await stateJson(this.session);
+        sock._deliver({ type: "hello", ...st, info: this.info });
+        this.sockets.add(sock);
+      });
+    }, 0);
+    return sock;
+  }
+
+  pageImage(n, width) {
+    const s = this.session;
+    if (!s || !(n >= 1 && n <= s.deck.length)) return Promise.resolve(null);
+    const u = s.deck.units[n - 1];
+    const view = this.views[u.src || 0];
+    return view ? view.image(u.page + 1, width) : Promise.resolve(null);
+  }
+
+  async notesNow() {                // 授業の途中でも、いまのノートを取り出す
+    const s = this.session;
+    return s ? [s.notesName, await s.notesText(s.done)] : null;
+  }
+}
+
+export const backend = new Backend();
+
+// fetch("/api/…") を、ネットワークではなく backend で受ける
+const realFetch = window.fetch.bind(window);
+window.fetch = async (input, init = {}) => {
+  const url = typeof input === "string" ? input : input.url;
+  if (typeof url === "string" && /^\/api\//.test(url)) {
+    const method = (init.method || "GET").toUpperCase();
+    let body = init.body;
+    if (typeof body === "string") { try { body = JSON.parse(body); } catch (e) { /* そのまま */ } }
+    try { return await backend.handle(method, url, body); } catch (e) {
+      console.error(e);
+      return json({ error: String(e.message || e) }, 500);
+    }
+  }
+  return realFetch(input, init);
+};
+window.LT = backend;

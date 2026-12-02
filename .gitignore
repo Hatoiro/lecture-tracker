@@ -1,0 +1,20 @@
+# 秘密の値(APIキー)
+.env
+
+# 授業のノートと記録(個人の記録なので、Git には入れない)
+notes/
+
+# 講義資料のPDF(画面から追加したもの)
+slides/
+
+# Python が作るファイル
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# Mac
+.DS_Store
+
+# 書き換え前のバックアップ
+_backup_*/

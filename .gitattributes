@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Windows の起動ファイルは CRLF のまま
+*.bat text eol=crlf

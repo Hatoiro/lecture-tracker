@@ -1,0 +1,9 @@
+/* ブラウザ版だけの部品 */
+.bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin-top: 10px; }
+.bar span { display: block; height: 100%; width: 0; background: var(--blue); transition: width .3s; }
+.key-row { margin-top: 8px; }
+.notes-box h2 { font-size: 16px; margin: 8px 0 12px; }
+.note-item { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid rgba(127,127,127,.25); flex-wrap: wrap; }
+.note-item .name { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+.note-item .when { font-size: 13px; }
+.foot { font-size: 13px; }

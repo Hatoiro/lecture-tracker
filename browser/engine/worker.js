@@ -1,0 +1,70 @@
+// 文字起こし(Whisper)と文章のベクトル化を、画面とは別の場所(Web Worker)で動かす
+// モデルは初回だけ Hugging Face からダウンロードされ、ブラウザに保存される(2回目からはダウンロード不要)
+// 音声はこのブラウザの中で処理し、外へは送らない
+import { env, pipeline } from "../vendor/transformers/transformers.min.js";
+
+env.allowLocalModels = false;
+env.useBrowserCache = true;
+env.backends.onnx.wasm.wasmPaths = new URL("../vendor/transformers/", import.meta.url).href;
+
+let asr = null, emb = null, asrInfo = null;
+
+const post = (m) => self.postMessage(m);
+
+async function hasF16() {
+  try {
+    const a = await navigator.gpu?.requestAdapter();
+    return !!a && a.features.has("shader-f16");
+  } catch (e) { return false; }
+}
+
+async function load({ asrModel, device, embedModel }) {
+  const progress = (what) => (p) => post({ type: "progress", what, ...p });
+  if (!emb) {
+    try {
+      emb = await pipeline("feature-extraction", embedModel, { device: "wasm", dtype: "q8", progress_callback: progress("embed") });
+    } catch (e) {
+      emb = await pipeline("feature-extraction", embedModel, { device: "wasm", dtype: "fp32", progress_callback: progress("embed") });
+    }
+  }
+  if (!asr || asrInfo.model !== asrModel || asrInfo.device !== device) {
+    if (asr) { try { await asr.dispose(); } catch (e) { /* 片付けに失敗しても続ける */ } }
+    // モデルによって用意されている重みの形式が違うので、候補を順に試す(無い形式はすぐ失敗する)
+    const f16 = device === "webgpu" && (await hasF16());
+    const cands = device === "webgpu"
+      ? [...(f16 ? [{ encoder_model: "fp16", decoder_model_merged: "q4f16" }, { encoder_model: "fp16", decoder_model_merged: "q4" }] : []),
+         { encoder_model: "fp32", decoder_model_merged: "q4" }, { encoder_model: "fp32", decoder_model_merged: "fp32" }]
+      : [{ encoder_model: "q8", decoder_model_merged: "q8" }, { encoder_model: "fp32", decoder_model_merged: "q8" }];
+    let lastErr = null;
+    asr = null;
+    for (const dtype of cands) {
+      try {
+        asr = await pipeline("automatic-speech-recognition", asrModel, { device, dtype, progress_callback: progress("asr") });
+        asrInfo = { model: asrModel, device, dtype };
+        break;
+      } catch (e) { lastErr = e; post({ type: "log", text: `形式 ${JSON.stringify(dtype)} は使えませんでした:${e.message || e}` }); }
+    }
+    if (!asr) throw lastErr;
+  }
+  // 1回動かしておく(最初の発言で待たされないように)
+  await emb(["ウォームアップ"], { pooling: "mean", normalize: true });
+  await asr(new Float32Array(16000), { language: "japanese", task: "transcribe" });
+}
+
+self.onmessage = async (e) => {
+  const { id, type } = e.data;
+  try {
+    if (type === "load") {
+      await load(e.data);
+      post({ id, ok: true });
+    } else if (type === "embed") {
+      const out = await emb(e.data.texts, { pooling: "mean", normalize: true });
+      post({ id, ok: true, vecs: out.tolist() });
+    } else if (type === "transcribe") {
+      const r = await asr(e.data.audio, { language: "japanese", task: "transcribe" });
+      post({ id, ok: true, text: (r.text || "").trim() });
+    }
+  } catch (err) {
+    post({ id, ok: false, error: String((err && err.message) || err) });
+  }
+};

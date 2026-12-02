@@ -1,0 +1,86 @@
+// 文字起こし・ベクトル化のモデルを使う窓口(本物は worker.js。試験用に、モデルを使わない「模擬」もある)
+export const ASR_MODELS = {
+  high:  { id: "onnx-community/whisper-large-v3-turbo", label: "高精度(Whisper large-v3-turbo)", size: "約1.3GB", needGpu: true },
+  std:   { id: "onnx-community/whisper-small", label: "標準(Whisper small)", size: "約300MB", needGpu: false },
+  light: { id: "onnx-community/whisper-base", label: "軽量(Whisper base)", size: "約100MB", needGpu: false },
+};
+export const EMBED_MODEL = "Xenova/paraphrase-multilingual-MiniLM-L12-v2";
+
+export async function hasWebGPU() {
+  try { return !!(navigator.gpu && (await navigator.gpu.requestAdapter())); } catch (e) { return false; }
+}
+
+// 以前ダウンロードしたモデルが、このブラウザに残っているか(残っていれば、開いた時に自動で準備する)
+export async function isCached(modelId) {
+  try {
+    const c = await caches.open("transformers-cache");
+    const keys = await c.keys();
+    return keys.some((r) => r.url.includes(modelId + "/")) && keys.some((r) => r.url.includes(EMBED_MODEL + "/"));
+  } catch (e) { return false; }
+}
+
+export class Models {
+  constructor() {
+    this.worker = null; this.seq = 0; this.waiting = new Map(); this.onProgress = null;
+    this.ready = false; this.label = null;
+  }
+  _call(msg, transfer = []) {
+    if (!this.worker) {
+      this.worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+      this.worker.onmessage = (e) => {
+        const m = e.data;
+        if (m.type === "progress") { if (this.onProgress) this.onProgress(m); return; }
+        if (m.type === "log") { console.info("[文字起こしのモデル]", m.text); return; }
+        const w = this.waiting.get(m.id);
+        if (!w) return;
+        this.waiting.delete(m.id);
+        m.ok ? w.resolve(m) : w.reject(new Error(m.error));
+      };
+      this.worker.onerror = (e) => {
+        for (const w of this.waiting.values()) w.reject(new Error(e.message || "モデルの処理でエラーが起きました"));
+        this.waiting.clear();
+      };
+    }
+    const id = ++this.seq;
+    return new Promise((resolve, reject) => {
+      this.waiting.set(id, { resolve, reject });
+      this.worker.postMessage({ ...msg, id }, transfer);
+    });
+  }
+  async load(key, device) {
+    const m = ASR_MODELS[key];
+    await this._call({ type: "load", asrModel: m.id, device, embedModel: EMBED_MODEL });
+    this.ready = true;
+    this.label = `${m.label}・${device === "webgpu" ? "GPU" : "CPU"}`;
+  }
+  async encode(text) { return (await this._call({ type: "embed", texts: [text] })).vecs[0]; }
+  async encodeMany(texts) {
+    const out = [];
+    for (let i = 0; i < texts.length; i += 16) out.push(...(await this._call({ type: "embed", texts: texts.slice(i, i + 16) })).vecs);
+    return out;
+  }
+  async transcribe(audio) { return (await this._call({ type: "transcribe", audio }, [audio.buffer])).text; }
+}
+
+// ---- 模擬(画面の確認・自動テスト用。URL に ?mock=1 を付けた時だけ使う)----
+function hashVec(t) {
+  const v = new Array(64).fill(0), cs = [...t];
+  for (let i = 0; i < cs.length - 1; i++) v[(cs[i].codePointAt(0) * 31 + cs[i + 1].codePointAt(0) * 7) % 64] += 1;
+  const n = Math.sqrt(v.reduce((a, b) => a + b * b, 0));
+  return n > 0 ? v.map((x) => x / n) : v;
+}
+export class MockModels {
+  constructor(script) { this.ready = false; this.label = "模擬(テスト用)"; this.script = script || []; this.i = 0; this.onProgress = null; }
+  async load() {
+    for (const p of [10, 40, 80, 100]) { if (this.onProgress) this.onProgress({ what: "asr", status: "progress", file: "mock.onnx", progress: p, loaded: p, total: 100 }); await new Promise((r) => setTimeout(r, 50)); }
+    this.ready = true;
+  }
+  async encode(t) { return hashVec(t); }
+  async encodeMany(ts) { return ts.map(hashVec); }
+  async transcribe() {
+    await new Promise((r) => setTimeout(r, 30));
+    const t = this.script.length ? this.script[this.i % this.script.length] : "模擬の発言です。";
+    this.i++;
+    return t;
+  }
+}
