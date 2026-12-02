@@ -1018,6 +1018,7 @@ async function suMics() {
     $("su-mic-note").textContent = "マイクの一覧を取れませんでした。授業を始めると、画面に対処法が出ます。";
   }
 }
+window.LT_suMics = () => suMics();
 async function suSetMic(index) {
   const j = await jpost("/api/setup/mic", { device: Number(index) });
   if (j.ok) { store.set("lt-mic", j.mic); $("su-mic-note").textContent = ""; }

@@ -17,9 +17,20 @@ class Tap extends AudioWorkletProcessor {
 }
 registerProcessor("lt-tap", Tap);`;
 
+// マイクの一覧。Chrome の「既定」「通信」は本物のマイクの別名なので一覧から外し、
+// 「既定」が指している本物のマイクに default の印を付ける(同じマイクが2回並ばないように)
+const ALIAS_PREFIX = /^(既定|デフォルト|Default|通信|Communications)\s*-\s*/i;
 export async function listMics() {
-  const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput");
-  return devs.map((d, i) => ({ index: i, id: d.deviceId, name: d.label || `マイク ${i + 1}`, default: d.deviceId === "default" || i === 0 }));
+  const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput");
+  const labeled = all.some((d) => d.label);
+  const defLabel = (all.find((d) => d.deviceId === "default") || {}).label || "";
+  const target = defLabel.replace(ALIAS_PREFIX, "");
+  let real = all.filter((d) => d.deviceId !== "default" && d.deviceId !== "communications");
+  if (!real.length) real = all;
+  const out = real.map((d, i) => ({ index: i, id: d.deviceId, name: d.label || `マイク ${i + 1}`,
+                                    default: labeled ? (target ? d.label === target : i === 0) : i === 0 }));
+  if (labeled && !out.some((d) => d.default) && out.length) out[0].default = true;
+  return { devices: out, labeled };
 }
 
 export async function askPermission() {
@@ -49,6 +60,7 @@ export class Mic {
     this.ratio = this.ctx.sampleRate / RATE;
     const track = this.stream.getAudioTracks()[0];
     this.name = track ? track.label : "マイク";
+    this.deviceId = track && track.getSettings ? track.getSettings().deviceId || deviceId : deviceId;
     track.onended = () => { this.ended = true; if (this.waiter) this.waiter.reject(new Error("マイクが使えなくなりました")); };
     this.ended = false;
     return this.name;

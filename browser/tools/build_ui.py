@@ -57,6 +57,8 @@ def build_js():
     s = sub(s, "`文字起こし:${st.engine}。音声は、このパソコンの中だけで文字にします(外へは送りません)。`",
                "`文字起こし:${st.engine}。音声は、このブラウザの中だけで文字にします(外へは送りません)。`", n)
     s = sub(s, '(slides フォルダに保存)', '(このブラウザの中に保存)', n)
+    # マイクの一覧を、ブラウザ版の部品(extra.js)からも作り直せるようにする(マイクを許可した直後など)
+    s = sub(s, "async function suSetMic(index) {", "window.LT_suMics = () => suMics();\nasync function suSetMic(index) {", n)
     s = sub(s, '"APIキーが未設定です"', '"AI要約はオフです(設定画面でオンにできます)"', n)
     return s
 

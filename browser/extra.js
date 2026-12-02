@@ -31,7 +31,38 @@ export async function init(LT, problems) {
   };
   sel.onchange = () => { note(); render(); };
   note();
-  $("su-model-go").onclick = () => LT.loadModels(sel.value);
+  $("su-model-go").onclick = () => {
+    LT.loadModels(sel.value);
+    if (!LT.micLabeled) allowMic();               // ついでにマイクの許可ももらう(押した時なら、ブラウザが聞いてくれる)
+  };
+
+  // ---- マイク:許可がないと、ブラウザはマイクの名前と一覧を教えてくれない ----
+  const micBtn = el("button", "btn btn-small", "マイクを許可して、一覧から選ぶ");
+  micBtn.type = "button";
+  micBtn.hidden = true;
+  $("su-mic").after(micBtn);
+  async function allowMic() {
+    micBtn.disabled = true;
+    const ok = await LT.allowMic();
+    micBtn.disabled = false;
+    if (window.LT_suMics) await window.LT_suMics();
+    renderMic();
+    if (!ok) $("su-mic-note").textContent = "マイクが許可されませんでした。アドレス欄の左の印を押して、マイクを「許可」にしてください。";
+  }
+  function renderMic() {
+    micBtn.hidden = !!LT.micLabeled;
+    if (!LT.micLabeled && !$("su-mic-note").textContent) {
+      $("su-mic-note").textContent = "まだマイクの名前が分かりません。「マイクを許可して、一覧から選ぶ」を押してください(授業を始める時にも聞かれます)。";
+    }
+  }
+  micBtn.onclick = allowMic;
+  setTimeout(renderMic, 800);
+  // 以前に許可していれば、聞かずに一覧を出せる
+  try {
+    const st = await navigator.permissions.query({ name: "microphone" });
+    if (st.state === "granted") { await LT.refreshMics(); if (window.LT_suMics) await window.LT_suMics(); }
+  } catch (e) { /* 調べられないブラウザもある */ }
+  setTimeout(renderMic, 800);
 
   function render() {
     const st = LT.state;

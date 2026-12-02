@@ -11,7 +11,10 @@ import { SlideDeck, guessMode } from "./slides.js";
 import * as db from "./store.js";
 import { cleanTranscript } from "./text.js";
 
-const MOCK = new URLSearchParams(location.search).has("mock");
+// 試験用:?mock=1 でモデルとマイクを模擬に、?mock=models でモデルだけ模擬に(マイクは本物)
+const MOCK_PARAM = new URLSearchParams(location.search).get("mock");
+const MOCK_MODELS = MOCK_PARAM != null;
+const MOCK = MOCK_MODELS && MOCK_PARAM !== "models";
 const KEY_ITEM = "lt-gemini-key";
 const MAX_FILES = 6;
 const MAX_UPLOAD = 200 * 1024 * 1024;
@@ -48,7 +51,8 @@ class Backend {
     this.models = null;
     this.mic = MOCK ? new MockMic() : new Mic();
     this.micDevices = [];
-    this.micIndex = null;
+    this.micId = ls.get("lt-mic-id");      // 選んだマイク(番号ではなく、ブラウザが付ける ID で覚える)
+    this.micLabeled = false;
     this.session = null;
     this.info = {};
     this.views = [];
@@ -61,7 +65,7 @@ class Backend {
 
   // ---------------- モデル ----------------
   async env() {
-    if (this.webgpu == null) this.webgpu = MOCK ? false : await hasWebGPU();
+    if (this.webgpu == null) this.webgpu = MOCK_MODELS ? false : await hasWebGPU();
     return { webgpu: this.webgpu };
   }
 
@@ -74,7 +78,7 @@ class Backend {
   async autoload() {                 // 前回ダウンロードしたモデルが残っていれば、開いた時にすぐ準備する
     await this.env();
     const key = this.defaultModel();
-    if (MOCK || await isCached(ASR_MODELS[key].id)) this.loadModels(key);
+    if (MOCK_MODELS || await isCached(ASR_MODELS[key].id)) this.loadModels(key);
   }
 
   async loadModels(key) {
@@ -94,7 +98,7 @@ class Backend {
     this.message = `モデルを準備中…(初回だけダウンロード:${m.size}。2回目からは不要)`;
     this._changed();
     const files = new Map();
-    const models = MOCK ? new MockModels(window.LT_MOCK_SCRIPT) : (this.models || new Models());
+    const models = MOCK_MODELS ? new MockModels(window.LT_MOCK_SCRIPT) : (this.models || new Models());
     models.onProgress = (p) => {
       if (p.status === "progress" && p.file) {
         files.set(p.what + "/" + p.file, [p.loaded || 0, p.total || 0]);
@@ -110,7 +114,7 @@ class Backend {
       }
     };
     try {
-      await models.load(key, this.webgpu && !MOCK ? "webgpu" : "wasm");
+      await models.load(key, this.webgpu && !MOCK_MODELS ? "webgpu" : "wasm");
       this.models = models;
       this.state = "ready"; this.message = "準備できました"; this.progress = null;
     } catch (e) {
@@ -153,36 +157,77 @@ class Backend {
   async removePdf(id) { await db.del("pdfs", id); this.parsed.delete(id); }
 
   // ---------------- マイク ----------------
+  async refreshMics() {
+    try {
+      const r = await listMics();
+      this.micDevices = r.devices;
+      this.micLabeled = r.labeled;
+    } catch (e) { this.micDevices = []; this.micLabeled = false; }
+    return this.micDevices;
+  }
+
+  // いま選ばれているマイク:保存した ID → 保存した名前 → 「既定」が指すマイク、の順で探す
+  currentMic() {
+    const ds = this.micDevices;
+    if (!ds.length) return null;
+    return ds.find((d) => this.micId && d.id === this.micId)
+      || ds.find((d) => d.name === ls.get("lt-mic-name"))
+      || ds.find((d) => d.default) || ds[0];
+  }
+
+  // マイクの使用を許可してもらう(許可しないと、ブラウザはマイクの名前を教えてくれない)
+  async allowMic() {
+    if (MOCK) return true;
+    try { await askPermission(); } catch (e) { return false; }
+    await this.refreshMics();
+    return this.micLabeled;
+  }
+
   async mics() {
     if (MOCK) return { enabled: true, devices: [{ index: 0, name: "模擬マイク", default: true }], current: 0 };
-    try { this.micDevices = await listMics(); } catch (e) { this.micDevices = []; }
-    if (this.micDevices.length && this.micDevices.every((d) => !d.name || d.name.startsWith("マイク "))) {
-      // まだマイクの使用を許可していないと、名前が分からない
-      return { enabled: true, devices: this.micDevices, current: this.micIndex ?? 0, need_permission: true };
-    }
-    if (this.micIndex == null || this.micIndex >= this.micDevices.length) {
-      const saved = ls.get("lt-mic-name");
-      const i = this.micDevices.findIndex((d) => d.name === saved);
-      this.micIndex = i >= 0 ? i : 0;
-    }
-    return { enabled: true, devices: this.micDevices, current: this.micIndex, name: this.micDevices[this.micIndex]?.name };
+    await this.refreshMics();
+    const cur = this.currentMic();
+    const out = { enabled: true, devices: this.micDevices, current: cur ? cur.index : null, name: cur && cur.name };
+    if (!this.micLabeled) out.need_permission = true;
+    return out;
+  }
+
+  _remember(d) {
+    this.micId = d.id;
+    ls.set("lt-mic-id", d.id);
+    ls.set("lt-mic-name", d.name);
   }
 
   async selectMic(index) {
     if (MOCK) return [true, "模擬マイク"];
-    if (!this.micDevices.length) this.micDevices = await listMics();
+    if (!this.micDevices.length) await this.refreshMics();
     const d = this.micDevices[index];
     if (!d) return [false, "マイクの番号が正しくありません"];
-    this.micIndex = index;
-    ls.set("lt-mic-name", d.name);
     if (this.session) {
       try {
-        const name = await this.mic.open(d.id);
-        this.info.mic = name;
-        return [true, name];
+        await this.mic.open(d.id);
       } catch (e) { return [false, `このマイクは使えませんでした:${e.message}`]; }
+      this.info.mic = d.name;
     }
+    if (this.micLabeled) this._remember(d);
     return [true, d.name];
+  }
+
+  // マイクを開く(選んだもの。使えなければ「既定」のマイク)。開いた後、一覧と「いまのマイク」をそろえる
+  async openMic() {
+    if (!this.micLabeled) await this.allowMic();
+    const want = this.currentMic();
+    try {
+      await this.mic.open(want && this.micLabeled ? want.id : undefined);
+    } catch (e) {
+      if (!want) throw e;
+      await this.mic.open(undefined);           // 選んだマイクが外されていた時など
+    }
+    await this.refreshMics();
+    const used = this.micDevices.find((d) => d.id === this.mic.deviceId)
+      || this.micDevices.find((d) => d.name === this.mic.name) || this.currentMic();
+    if (used && this.micLabeled) this._remember(used);
+    return used ? used.name : this.mic.name;
   }
 
   // ---------------- APIキー(任意・このブラウザにだけ保存)----------------
@@ -223,9 +268,8 @@ class Backend {
       start -= 1;
     }
     // マイクを開く(ブラウザが許可を求めることがある)
-    const dev = this.micDevices[this.micIndex ?? 0];
     let micName;
-    try { micName = await this.mic.open(dev && dev.id); } catch (e) {
+    try { micName = await this.openMic(); } catch (e) {
       return ["invalid", `マイクを開けませんでした:${e.message}\n` + MIC_HELP.map((h, i) => `${i + 1}. ${h}`).join("\n")];
     }
     this.state = "starting"; this.message = "授業の準備をしています…"; this._changed();
@@ -285,8 +329,7 @@ class Backend {
         s.emit("mic_error", { error: e.message, first: failures % 12 === 0 });
         failures++;
         await sleep(5000);
-        const dev = this.micDevices[this.micIndex ?? 0];
-        try { this.info.mic = await this.mic.open(dev && dev.id); } catch (e2) { /* 次の回に再試行 */ }
+        try { this.info.mic = await this.openMic(); } catch (e2) { /* 次の回に再試行 */ }
         continue;
       }
       if (!audio || epoch !== s.pause_epoch || s.paused) continue;
