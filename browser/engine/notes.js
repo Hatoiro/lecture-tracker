@@ -42,3 +42,24 @@ export async function mdLines(session, final = false) {
   }
   return lines;
 }
+
+// 授業のまとめ(各ページ・各話題の要点だけ)。授業の終わりに画面に出し、テキストか画像で保存できる
+export async function summaryText(session) {
+  const groups = session.getGroups();
+  const d = session.started_at;
+  const head = [`講義のまとめ:${session.deck.name || "(資料なし)"}`,
+                `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ` +
+                (groups.length ? `${hms(groups[0].items[0].time).slice(0, 5)}〜${hms(groups[groups.length - 1].items.slice(-1)[0].time).slice(0, 5)}` : ""), ""];
+  const out = [...head];
+  for (const g of groups) {
+    out.push(`■ ${session.groupTitle(g)}`);
+    const kw = session.keywords(g);
+    if (kw.length) out.push("キーワード:" + kw.join(" / "));
+    const ai = session.aiResult(g);
+    if (ai) out.push(...formatAi(ai).map((l) => (l.startsWith("【AI要約】") ? l.replace("【AI要約】", "AI要約:") : l)));
+    else out.push(...(await session.summary(g, true)).map((x) => `・${x}`));
+    out.push("");
+  }
+  if (!groups.length) out.push("(発言がありませんでした)");
+  return out.join("\n").trim() + "\n";
+}

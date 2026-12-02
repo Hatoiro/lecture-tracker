@@ -138,7 +138,77 @@ export async function init(LT, problems) {
     const r = await LT.notesNow();
     if (r) downloadText(r[0], r[1]);
   };
+  LT.finishedHooks.push(showSummary);
   window.addEventListener("beforeunload", (e) => {
     if (LT.session && !LT.session.done) { e.preventDefault(); e.returnValue = ""; }
   });
+}
+
+// ---- 授業の終わり:要点だけのまとめを出し、保存の仕方を選んでもらう ----
+function showSummary(text, name) {
+  const dlg = el("dialog", "summary-dialog");
+  dlg.setAttribute("aria-labelledby", "sumd-title");
+  const h = el("h2", null, "授業のまとめ(各ページの要点)");
+  h.id = "sumd-title";
+  const box = el("div", "summary-text", text);
+  box.tabIndex = 0;
+  const note = el("p", "muted", "書き起こしを含む全文のノートは、設定画面の「これまでのノート」にあります。");
+  const row = el("div", "row summary-actions");
+  const bTxt = el("button", "btn btn-primary", "テキストで保存(.txt)");
+  const bImg = el("button", "btn", "画像で保存(スクショ)");
+  const bNo = el("button", "btn", "何もしない");
+  for (const b of [bTxt, bImg, bNo]) b.type = "button";
+  bTxt.onclick = () => downloadText(`${name}.txt`, text, "text/plain");
+  bImg.onclick = async () => {
+    const blob = await textImage(text);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${name}.png`;
+    document.body.append(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  };
+  bNo.onclick = () => dlg.close();
+  dlg.addEventListener("close", () => dlg.remove());
+  row.append(bTxt, bImg, bNo);
+  dlg.append(h, box, note, row);
+  document.body.append(dlg);
+  dlg.showModal();
+  bTxt.focus();
+}
+
+// まとめの文字を、読みやすい画像(PNG)に描く
+async function textImage(text) {
+  const W = 1080, pad = 64, size = 30, lh = Math.round(size * 1.6);
+  const font = (bold, px = size) => `${bold ? "700" : "400"} ${px}px "Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","Meiryo",sans-serif`;
+  const c = document.createElement("canvas");
+  const ctx = c.getContext("2d");
+  const lines = [];
+  const raw = text.split("\n");
+  raw.forEach((line, i) => {
+    const title = i === 0, head = line.startsWith("■");
+    const px = title ? 40 : size;
+    ctx.font = font(title || head, px);
+    if (!line) { lines.push({ t: "", px, bold: false, gap: true }); return; }
+    let cur = "";
+    for (const ch of line) {                     // 幅に合わせて折り返す
+      // 句読点・閉じかっこは行頭に来ないように(少しはみ出しても前の行に付ける)
+      if (ctx.measureText(cur + ch).width > W - pad * 2 && cur && !"、。,.)」』】!?！？ー".includes(ch)) { lines.push({ t: cur, px, bold: title || head }); cur = (head ? "" : "  ") + ch; }
+      else cur += ch;
+    }
+    lines.push({ t: cur, px, bold: title || head, head });
+  });
+  const H = pad * 2 + lines.reduce((a, l) => a + (l.gap ? lh * 0.6 : Math.round(l.px * 1.6)), 0);
+  c.width = W; c.height = Math.min(H, 30000);
+  ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, c.height);
+  let y = pad;
+  for (const l of lines) {
+    if (l.gap) { y += lh * 0.6; continue; }
+    const h = Math.round(l.px * 1.6);
+    ctx.font = font(l.bold, l.px);
+    ctx.fillStyle = l.head ? "#1d4ed8" : "#111111";
+    ctx.textBaseline = "middle";
+    ctx.fillText(l.t, pad, y + h / 2);
+    y += h;
+  }
+  return new Promise((r) => c.toBlob(r, "image/png"));
 }

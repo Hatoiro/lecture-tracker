@@ -5,6 +5,7 @@ import { config } from "./config.js";
 import { Mic, MockMic, askPermission, listMics } from "./mic.js";
 import { ASR_MODELS, Models, MockModels, hasWebGPU, isCached } from "./models.js";
 import { PdfView, readPdf } from "./pdfdeck.js";
+import { summaryText } from "./notes.js";
 import { eventJson, groupJson, stateJson, statusJson } from "./serialize.js";
 import { Session } from "./session.js";
 import { SlideDeck, guessMode } from "./slides.js";
@@ -33,9 +34,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const p2 = (n) => String(n).padStart(2, "0");
 const stamp = (d) => `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}_${p2(d.getHours())}${p2(d.getMinutes())}`;
 
-export function downloadText(name, text) {
+export function downloadText(name, text, type = "text/markdown") {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+  a.href = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
   a.download = name;
   document.body.append(a);
   a.click();
@@ -60,6 +61,7 @@ class Backend {
     this.sockets = new Set();
     this.queue = Promise.resolve();  // 通知は順番どおりに送る
     this.listeners = [];             // 状態の変化を知らせる(はじめる画面の表示用)
+    this.finishedHooks = [];         // 授業が終わって、まとめができた時に呼ぶ関数 (text, 名前)
     this.webgpu = null;
   }
 
@@ -366,13 +368,15 @@ class Backend {
     const s = this.session;
     if (s.shutting_down) return "same";
     this.mic.cancel();
-    this.info.notes = `${s.notesName}(ダウンロードフォルダ。設定画面の「これまでのノート」からも取り出せます)`;
+    this.info.notes = "このブラウザの中(設定画面の「これまでのノート」から、書き起こしを含む全文を取り出せます)";
     (async () => {
       s.onNotes = null;
       await s.finish();
       const md = await s.notesText(true);
       await db.put("notes", { id: s.notesName, name: s.notesName, md, updated: Date.now(), final: true }).catch(() => {});
-      downloadText(s.notesName, md);
+      // 自動でダウンロードはしない。要点だけのまとめを画面に出し、保存の仕方を選んでもらう
+      const text = await summaryText(s);
+      for (const fn of this.finishedHooks) { try { fn(text, s.notesName.replace(/^notes_/, "まとめ_").replace(/\.md$/, "")); } catch (e) { console.warn(e); } }
       await this.mic.close();
       try { if (this.wake) await this.wake.release(); } catch (e) { /* 無視 */ }
     })();
