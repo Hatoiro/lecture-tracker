@@ -6,6 +6,9 @@ export const config = {
   LANGUAGE: "ja",
   SILENCE_THRESHOLD: 0.005,
   AUTO_CORRECT_TERMS: true,
+  // よくある同じ読みの聞き間違い[間違い, 正しい]。正しい方だけが資料にある時に直す(Python 版と同じ)
+  HOMOPHONES: [["障害", "生涯"], ["公用", "効用"], ["経列", "系列"]],
+  USE_PROMPT: true,          // 文字起こしに「出てきそうな専門用語」を教える(Python 版と同じ)
   PROMPT_CHARS: 120,
   // 資料の種類
   DECK_MODE: "auto", RESUME_MIN_CHARS: 300, SECTION_MIN_CHARS: 40, SECTION_MAX_CHARS: 700, SPARSE_PAGES: 3,

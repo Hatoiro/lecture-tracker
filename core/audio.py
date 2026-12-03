@@ -7,6 +7,7 @@
 """
 
 import platform
+import re
 import sys
 
 import numpy as np
@@ -243,6 +244,13 @@ class Transcriber:
                                              condition_on_previous_text=False)
             text = "".join(seg.text for seg in segments).strip()
         # 無音に近い部分で、手がかりの文をそのまま出力してしまう現象への備え
-        if prompt and text and (text in prompt or prompt in text):
-            text = text.replace(prompt, "").strip()
+        if prompt and text:
+            text = strip_prompt_echo(text, prompt)
         return clean_transcript(text)
+
+
+def strip_prompt_echo(text, prompt):
+    """手がかりの文(またはその一部、例:「大学の講義。」)だけを出力した文を取り除く"""
+    text = text.replace(prompt, "")
+    parts = re.split(r"(?<=[。！？!?])", text)
+    return "".join(p for p in parts if not (len(p.strip()) >= 4 and p.strip() in prompt)).strip()

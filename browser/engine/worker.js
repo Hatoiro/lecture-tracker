@@ -57,6 +57,32 @@ async function load({ asrModel, asrRev, device, embedModel, embedRev }) {
   await asr(new Float32Array(16000), { language: "japanese", task: "transcribe" });
 }
 
+// 文字起こし。prompt(スライドの専門用語)があれば、Whisper に「前の文」として先に渡し、
+// 同じ読みの別の語(例:生涯→障害)に聞き間違えにくくする(Python 版の initial_prompt と同じ働き)。
+// 渡す用語は120文字までなので、処理はほとんど増えない
+async function transcribe(audio, prompt) {
+  const plain = async () => ((await asr(audio, { language: "japanese", task: "transcribe" })).text || "").trim();
+  const tok = asr.tokenizer, ids = tok && tok.model && tok.model.tokens_to_ids;
+  const sp = (t) => (ids ? ids.get(t) : undefined);
+  const head = [sp("<|startofprev|>")], tail = [sp("<|startoftranscript|>"), sp("<|ja|>"), sp("<|transcribe|>"), sp("<|notimestamps|>")];
+  if (!prompt || !asr.processor || [...head, ...tail].some((x) => x == null)) return plain();
+  try {
+    const promptIds = tok.encode(" " + prompt, { add_special_tokens: false }).slice(-200);
+    const dec = [...head, ...promptIds, ...tail];
+    const inputs = await asr.processor(audio);
+    const out = await asr.model.generate({ ...inputs, decoder_input_ids: dec, max_new_tokens: 440 - dec.length });
+    const seq = Array.from(out.tolist ? out.tolist()[0] : out[0], Number).slice(dec.length);
+    let text = tok.decode(seq, { skip_special_tokens: true }).trim();
+    // 手がかりの文(またはその一部、例:「大学の講義。」)だけを出した文は取り除く(雑音だけの時に起きる)
+    text = text.split(prompt).join("").split(/(?<=[。！？!?])/u)
+      .filter((p) => !(p.trim().length >= 4 && prompt.includes(p.trim()))).join("").trim();
+    return text;
+  } catch (err) {
+    post({ type: "log", text: `手がかり付きの文字起こしに失敗したので、手がかりなしで続けます:${err.message || err}` });
+    return plain();
+  }
+}
+
 self.onmessage = async (e) => {
   const { id, type } = e.data;
   try {
@@ -67,8 +93,7 @@ self.onmessage = async (e) => {
       const out = await emb(e.data.texts, { pooling: "mean", normalize: true });
       post({ id, ok: true, vecs: out.tolist() });
     } else if (type === "transcribe") {
-      const r = await asr(e.data.audio, { language: "japanese", task: "transcribe" });
-      post({ id, ok: true, text: (r.text || "").trim() });
+      post({ id, ok: true, text: await transcribe(e.data.audio, e.data.prompt) });
     }
   } catch (err) {
     post({ id, ok: false, error: String((err && err.message) || err) });

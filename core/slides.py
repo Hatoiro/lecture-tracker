@@ -282,6 +282,8 @@ class SlideDeck:
         """Whisperに渡す「こういう言葉が出てきます」という手がかり"""
         out, total = [], 0
         for t in self.nearby_terms(page, minlen=3):
+            if re.fullmatch(r"[A-Za-z0-9]+", t):        # 数式の切れ端(maxc・loge など)は手がかりにならない
+                continue
             if total + len(t) + 1 > config.PROMPT_CHARS:
                 break
             out.append(t)
@@ -291,10 +293,8 @@ class SlideDeck:
     def fix_terms(self, text, page):
         """スライドの用語(4文字以上)と「1文字だけ」違う箇所を、その用語に直す
         (例:取得減価→取得原価)。戻り値は (直した文章, [(元, 直した後), ...])"""
-        if page is None or not self.terms:
-            return text, []
         fixes = []
-        for term in self.nearby_terms(page, minlen=4):
+        for term in (self.nearby_terms(page, minlen=4) if page is not None and self.terms else []):
             n, i = len(term), 0
             while i + n <= len(text):
                 w = text[i:i + n]
@@ -307,4 +307,15 @@ class SlideDeck:
                         i += n
                         continue
                 i += 1
+        for wrong, right in self._homophones():          # 同じ読みの聞き間違い(例:障害→生涯)
+            if wrong in text:
+                text = text.replace(wrong, right)
+                fixes.append((wrong, right))
         return text, fixes
+
+    def _homophones(self):
+        """config.HOMOPHONES のうち、正しい方だけが資料に出てくる組(間違った方が資料にあれば直さない)"""
+        if getattr(self, "_homo", None) is None:
+            whole = "".join(self.texts)
+            self._homo = [(w, r) for w, r in config.HOMOPHONES if r in whole and w not in whole]
+        return self._homo

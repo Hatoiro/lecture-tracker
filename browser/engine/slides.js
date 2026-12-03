@@ -216,6 +216,7 @@ export class SlideDeck {
     const out = [];
     let total = 0;
     for (const t of this.nearbyTerms(page, 3)) {
+      if (/^[A-Za-z0-9]+$/.test(t)) continue;     // 数式の切れ端(maxc・loge など)は手がかりにならない
       if (total + t.length + 1 > config.PROMPT_CHARS) break;
       out.push(t);
       total += t.length + 1;
@@ -225,10 +226,9 @@ export class SlideDeck {
 
   // スライドの用語(4文字以上)と1文字だけ違う箇所を、その用語に直す
   fixTerms(text, page) {
-    if (page == null || !this.terms.length) return [text, []];
     const fixes = [];
     let chars = [...text];
-    for (const term of this.nearbyTerms(page, 4)) {
+    for (const term of (page != null && this.terms.length ? this.nearbyTerms(page, 4) : [])) {
       const tc = [...term], n = tc.length;
       let i = 0;
       while (i + n <= chars.length) {
@@ -247,6 +247,19 @@ export class SlideDeck {
         i += 1;
       }
     }
-    return [chars.join(""), fixes];
+    let out = chars.join("");
+    for (const [wrong, right] of this._homophones()) {   // 同じ読みの聞き間違い(例:障害→生涯)
+      if (out.includes(wrong)) { out = out.split(wrong).join(right); fixes.push([wrong, right]); }
+    }
+    return [out, fixes];
+  }
+
+  // config.HOMOPHONES のうち、正しい方だけが資料に出てくる組(間違った方が資料にあれば直さない)
+  _homophones() {
+    if (this._homo == null) {
+      const whole = this.texts.join("");
+      this._homo = config.HOMOPHONES.filter(([w, r]) => whole.includes(r) && !whole.includes(w));
+    }
+    return this._homo;
   }
 }

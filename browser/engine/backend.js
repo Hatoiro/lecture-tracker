@@ -492,7 +492,7 @@ class Backend {
       if (sum / audio.length < config.SILENCE_THRESHOLD) { s.emit("silence"); continue; }
       const t0 = performance.now();
       let text;
-      try { text = cleanTranscript(await this.models.transcribe(audio)); } catch (e) {
+      try { text = cleanTranscript(await this.models.transcribe(audio, config.USE_PROMPT ? s.whisperPrompt() : null)); } catch (e) {
         console.warn("文字起こしに失敗しました", e);
         continue;
       }

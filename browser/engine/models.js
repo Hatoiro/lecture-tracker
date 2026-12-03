@@ -86,7 +86,7 @@ export class Models {
     for (let i = 0; i < texts.length; i += 16) out.push(...(await this._call({ type: "embed", texts: texts.slice(i, i + 16) })).vecs);
     return out;
   }
-  async transcribe(audio) { return (await this._call({ type: "transcribe", audio }, [audio.buffer])).text; }
+  async transcribe(audio, prompt = null) { return (await this._call({ type: "transcribe", audio, prompt }, [audio.buffer])).text; }
 }
 
 // ---- 模擬(画面の確認・自動テスト用。URL に ?mock=1 を付けた時だけ使う)----
