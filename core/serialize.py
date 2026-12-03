@@ -128,6 +128,6 @@ def event_json(s, event, d):
         msg.update(asr=d["asr"], judge=d["judge"], chunk=d["chunk"])
     elif event == "mic_error":
         from core.audio import MIC_HELP_STEPS
-        msg.update(error=d["error"], first=d["first"], help=MIC_HELP_STEPS)
+        msg.update(error=d["error"], first=d["first"], help=MIC_HELP_STEPS, title=d.get("title"))
     msg["status"] = status_json(s)
     return msg

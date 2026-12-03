@@ -8,6 +8,10 @@ import numpy as np
 import config
 
 
+MIC_ZERO_HELP = ("マイクから音がまったく届いていません。Mac では、このプログラムを動かしているアプリ(ターミナル)に"
+                 "マイクの使用が許可されていないと、こうなります。システム設定 → プライバシーとセキュリティ → マイク で"
+                 "「ターミナル」をオンにして、ターミナルを終了してから講義トラッカーを開き直してください。")
+
 class EndOfStream(Exception):
     """録音ファイルの再生で、最後まで読み終わったときに record() が投げる"""
 
@@ -50,6 +54,8 @@ class Listener:
     def run(self):
         s = self.session
         mic_failures = 0
+        zero_run = 0                           # 音がまったく入っていない録音が続いた回数
+        quiet_sec = 0.0                        # 小さすぎる音が続いた秒数
         while not self.stopped.is_set() and not s.shutting_down:
             if s.paused.is_set():              # 手動で一時停止中:マイクも使わず待つ
                 self.sleep(0.3)
@@ -73,9 +79,25 @@ class Listener:
                     self.on_audio(audio)
                 except Exception as e:
                     print(f"⚠️  録音の保存に失敗しました:{e}")
-            if np.abs(audio).mean() < config.SILENCE_THRESHOLD:
+            level = np.abs(audio)
+            if level.size and level.max() == 0:
+                # 完全な無音は、マイクの使用が許可されていない時に起きる(macOS ではエラーにならず、無音が返る)
+                zero_run += 1
+                if zero_run == 2 or (zero_run > 2 and zero_run % max(1, round(60 / s.chunk_seconds)) == 0):
+                    s.emit("mic_error", first=True, title="マイクの音が届いていません",
+                           error=MIC_ZERO_HELP)
                 s.emit("silence")
                 continue
+            zero_run = 0
+            if level.mean() < config.SILENCE_THRESHOLD:
+                quiet_sec += s.chunk_seconds
+                if quiet_sec >= 60 and (quiet_sec - s.chunk_seconds) < 60:   # 1分続いたら1回だけ知らせる
+                    s.emit("mic_error", first=True, title="音が小さく、文字起こしできていません",
+                           error="1分ほど、ほとんど音が入っていません。先生の声が届く場所か、"
+                                 "画面の「マイク」欄で正しいマイクが選ばれているかを確認してください。")
+                s.emit("silence")
+                continue
+            quiet_sec = 0.0
             t0 = time.time()
             text = self.transcribe(audio, s.whisper_prompt())
             t1 = time.time()

@@ -220,7 +220,8 @@ function updateBanner() {
                st.saved ? (S.info.notes ? `ノートを保存しました:${S.info.notes}\nターミナルも自動で終わります。このタブは閉じて大丈夫です。` : "再生モードでは、ノートは保存しません")
                         : "最後のページを要約して、ノートを保存しています");
   } else if (S.micError) {
-    showBanner("error", "マイクを開けませんでした", S.micError.help.map((h, i) => `${i + 1}. ${h}`).join("\n") +
+    showBanner("error", S.micError.title || "マイクを開けませんでした",
+               (S.micError.title ? S.micError.error + "\n" : "") + S.micError.help.map((h, i) => `${i + 1}. ${h}`).join("\n") +
                "\n画面の「マイク」欄で、別のマイクにも切り替えられます(直るまで自動で再試行します)");
   } else if (mode === "paused") {
     showBanner("paused", "一時停止中", "休憩・質疑・雑談など。この間の音声は記録されません。", "再開",
