@@ -8,6 +8,8 @@ import { extractSummary } from "./summary.js";
 import { TopicSegmenter, transcriptKeywords } from "./topics.js";
 import { hms, matVec, round } from "./util.js";
 
+const NOTES_EVERY = 15000;          // ノートの自動保存の間隔(ミリ秒)
+
 export class Session {
   constructor(deck, embedder, { startPage = null, chunkSeconds = config.CHUNK_SECONDS, notesName = null,
                                  useAi = false, aiCall = null, now = () => new Date() } = {}) {
@@ -289,19 +291,27 @@ export class Session {
   // ---------------- ノート ----------------
   async notesText(final = false) { return (await mdLines(this, final)).join("\n"); }
 
-  // ノートの書き直し(発言のたびに呼ばれる)。重ならないよう、まとめて1回にする
-  writeNotes() {
-    if (!this.onNotes || this._notesBusy) { this._notesAgain = !!this.onNotes; return; }
-    this._notesBusy = true;
-    setTimeout(async () => {
+  // ノートの自動保存。発言のたびに全文を作り直すと長い授業で重くなるので、
+  // 最大でも NOTES_EVERY ミリ秒に1回にまとめる(授業の終わりと、画面を離れる時はすぐ保存する)
+  writeNotes(now = false) {
+    if (!this.onNotes) return;
+    if (this._notesBusy) { this._notesAgain = true; return; }
+    const wait = now ? 0 : Math.max(0, (this._notesAt || 0) + NOTES_EVERY - Date.now());
+    if (this._notesTimer) {
+      if (!now) return;                       // もう予約してある
+      clearTimeout(this._notesTimer);
+    }
+    this._notesTimer = setTimeout(async () => {
+      this._notesTimer = null;
+      this._notesBusy = true;
+      this._notesAgain = false;
       try {
-        do {
-          this._notesAgain = false;
-          const md = await this.notesText(false);
-          if (!this.done) this.onNotes(md, false);
-        } while (this._notesAgain);
+        this._notesAt = Date.now();
+        const md = await this.notesText(false);
+        if (!this.done && this.onNotes) this.onNotes(md, false);
       } catch (e) { console.warn("ノートの保存でエラー", e); }
       this._notesBusy = false;
-    }, 0);
+      if (this._notesAgain && !this.done) this.writeNotes();   // 作っている間に増えた分は、次の回に
+    }, wait);
   }
 }

@@ -439,3 +439,4 @@ kbd { font-family: var(--kbd); font-size: 11px; color: var(--text-2); background
   .setup { padding: 24px 12px 40px; }
   .setup-card { padding: 18px 16px 20px; }
 }
+.feed-more { display: block; margin: 12px auto; }

@@ -6,7 +6,9 @@ class Tap extends AudioWorkletProcessor {
     if (ch) {
       for (let i = 0; i < ch.length; i++) {
         this.buf[this.n++] = ch[i];
-        if (this.n === this.buf.length) { this.port.postMessage(this.buf.slice(0)); this.n = 0; }
+        if (this.n === this.buf.length) {   // コピーせずに渡して、次の入れ物を用意する
+          this.port.postMessage(this.buf, [this.buf.buffer]); this.buf = new Float32Array(4096); this.n = 0;
+        }
       }
     }
     return true;

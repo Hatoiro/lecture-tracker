@@ -20,6 +20,8 @@ const S = {
   micError: null,
   finishing: false,
   shownPage: null,
+  ver: 0,                              // 発言や区間名が変わるたびに増やす(groups() の作り直しの目印)
+  feedLimit: 200,                      // 書き起こし欄に出す発言の数(長い授業でも重くならないように)
 };
 
 // ---------------- 小さな道具 ----------------
@@ -72,7 +74,10 @@ async function command(body) {
 }
 
 // ---------------- 区間(同じページ・同じ話題が続いた発言のまとまり)----------------
-function groups() {
+let groupsMemo = { key: null, out: null };
+function groups() {               // 発言を区間にまとめる。変わっていなければ前回の結果を使う
+  const memoKey = `${S.ver}|${S.hist.size}|${noDeck()}`;
+  if (groupsMemo.key === memoKey) return groupsMemo.out;
   const out = [];
   [...S.spans.values()].sort((a, b) => a.id - b.id).forEach((sp) => {
     const g = out[out.length - 1];
@@ -89,6 +94,7 @@ function groups() {
     for (let j = i - 1; j >= 0 && out[j].page === g.page; j--) k++;
     g.label = k === 1 ? label(g.page) : `${label(g.page)}(話題${k})`;
   });
+  groupsMemo = { key: memoKey, out };
   return out;
 }
 
@@ -521,7 +527,7 @@ function renderSummary() {
 
 // ---------------- 書き起こし ----------------
 let newCount = 0;
-function renderFeed(fresh) {
+function renderFeed(fresh, keepScroll) {   // keepScroll:下に足すだけなので、読んでいる位置を動かさない
   const feed = $("feed");
   const reading = feed.scrollTop > 8;            // 下へスクロールして過去を読んでいる途中
   const before = feed.scrollHeight;
@@ -532,7 +538,7 @@ function renderFeed(fresh) {
 
   // 一時停止の印を、直前の発言のうしろに置く
   const breaksAfter = new Map();
-  const ordered = [...S.spans.values()].sort((a, b) => a.id - b.id);
+  const ordered = gs.flatMap((g) => g.items);   // groups() で並べ替え済み
   S.breaks.forEach((b) => {
     const prev = ordered.filter((sp) => sp.time <= b.start).pop();
     const k = prev ? prev.id : 0;
@@ -541,7 +547,12 @@ function renderFeed(fresh) {
   });
   const breakRow = (b) => el("div", "feed-break", `⏸ 中断 ${hms(b.start)}〜${b.end ? hms(b.end) : "(中断中)"}`);
 
-  [...gs].reverse().forEach((g, gi) => {
+  // 長い授業でも重くならないよう、新しい方から S.feedLimit 件だけ描く(古い分は「さらに表示」で出す)
+  if (reading && fresh) S.feedLimit += fresh;    // 読んでいる途中は、見ている行を押し出さない
+  let shown = 0;
+  const rest = ordered.length - S.feedLimit;
+  for (const [gi, g] of [...gs].reverse().entries()) {
+    if (shown >= S.feedLimit) break;
     const isNow = gi === 0;
     const end = isNow ? "進行中" : hm(g.items.slice(-1)[0].time);
     const gh = el("div", "feed-group" + (isNow ? " now" : "") + (g.page == null && !noDeck() ? " off" : "") +
@@ -555,7 +566,9 @@ function renderFeed(fresh) {
       gh.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } };
     }
     feed.append(gh);
-    [...g.items].reverse().forEach((sp) => {
+    for (const sp of [...g.items].reverse()) {
+      if (shown >= S.feedLimit) break;
+      shown++;
       (breaksAfter.get(sp.id) || []).forEach((b) => feed.append(breakRow(b)));
       const line = el("div", "line" + (isNow ? "" : " old"));
       const meta = el("div", "line-meta");
@@ -567,11 +580,18 @@ function renderFeed(fresh) {
       if (sp.fixes.length) meta.append(el("span", null, "用語補正:" + sp.fixes.map((f) => `${f[0]}→${f[1]}`).join("、")));
       line.append(meta, el("div", "line-text", sp.text));
       feed.append(line);
-    });
-  });
-  (breaksAfter.get(0) || []).forEach((b) => feed.append(breakRow(b)));
+    }
+  }
+  if (rest > 0) {
+    const more = el("button", "btn btn-small feed-more", `さらに前の書き起こしを表示(残り ${rest} 件)`);
+    more.type = "button";
+    more.onclick = () => { S.feedLimit += 200; renderFeed(0, true); };
+    feed.append(more);
+  } else {
+    (breaksAfter.get(0) || []).forEach((b) => feed.append(breakRow(b)));
+  }
 
-  if (reading) {
+  if (reading && !keepScroll) {
     feed.scrollTop += feed.scrollHeight - before;    // 読んでいる場所がずれないように
     if (fresh) { newCount += fresh; $("new-count").textContent = newCount; $("new-pill").hidden = false; }
   }
@@ -581,16 +601,20 @@ function renderFeedMarks() {                 // 選んでいる区間の見出�
     g.classList.toggle("picked", S.viewKey != null && String(S.viewKey) === g.dataset.key));
 }
 $("feed").addEventListener("scroll", () => {
-  if ($("feed").scrollTop <= 8) { newCount = 0; $("new-pill").hidden = true; }
+  if ($("feed").scrollTop <= 8) {
+    newCount = 0; $("new-pill").hidden = true;
+    if (S.feedLimit > 200) { S.feedLimit = 200; renderFeed(); }   // いちばん上に戻ったら、描く数を元に戻す
+  }
 });
 $("new-pill").onclick = () => { $("feed").scrollTo({ top: 0, behavior: "smooth" }); };
 
 // ---------------- 通知の受け取り ----------------
-function putSpan(sp) { S.spans.set(sp.id, sp); }
+function putSpan(sp) { S.spans.set(sp.id, sp); S.ver++; }
 
 function rememberGroup(g) {
   const prev = S.summaries.get(g.key) || {};
   S.hist.set(g.key, { label: g.label, start: g.start });
+  S.ver++;
   S.summaries.set(g.key, { ...prev, loaded: true, label: g.label, page: g.page, summary: g.summary,
                            keywords: g.keywords, ai: g.ai || prev.ai || null,
                            aiState: g.ai ? "done" : prev.aiState || (S.status && S.status.ai ? "wait" : "none") });
@@ -604,9 +628,11 @@ function onMessage(m) {
       S.deck = m.deck || {};
       app.dataset.deck = S.deck.mode || "slides";
       S.spans = new Map();
+      S.ver++;
       m.spans.forEach(putSpan);
       S.breaks = m.breaks || [];
       (m.groups || []).filter((g) => g.finished).forEach((g) => S.hist.set(g.key, { label: g.label, start: g.start }));
+      S.ver++;
       const fin = (m.groups || []).filter((g) => g.finished && "summary" in g);
       fin.forEach((g) => { rememberGroup(g); if (!g.ai) S.summaries.get(g.key).aiState = "none"; });
       if (fin.length) S.lastFinishedKey = fin[fin.length - 1].key;

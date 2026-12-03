@@ -82,18 +82,27 @@ export function disposePdf(pdf) {
   try { if (pdf && pdf.doc) pdf.doc.destroy(); } catch (e) { /* 片付けに失敗しても続ける */ }
 }
 
+const THUMB_MAX = 320;   // この幅以下はサムネイル
+const THUMB_CAP = 60;    // サムネイルは小さい(1枚10KBほど)ので多めにためる
+const BIG_CAP = 12;      // スライド画像は大きいので少なめ
+
 export class PdfView {
   constructor(pdf) {
     this.pdf = pdf;              // readPdf の結果
-    this.cache = new Map();      // "page:width" → objectURL
+    // 大きいスライド画像と、下の一覧の小さい画像(サムネイル)は別々にためる。
+    // 一緒だと、サムネイルに押し出されてスライド画像を何度も描き直すことになる
+    this.big = new Map();        // "page:width" → Promise<objectURL>
+    this.small = new Map();
   }
 
   async image(n, width) {        // n:1始まり
     width = Math.max(80, Math.min(2400, Math.floor(width / 40) * 40));
+    const thumb = width <= THUMB_MAX;
+    const cache = thumb ? this.small : this.big;
     const key = `${n}:${width}`;
-    if (this.cache.has(key)) {                  // 最近使った画像は、捨てる順番を後ろに回す
-      const hit = this.cache.get(key);
-      this.cache.delete(key); this.cache.set(key, hit);
+    if (cache.has(key)) {                       // 最近使った画像は、捨てる順番を後ろに回す
+      const hit = cache.get(key);
+      cache.delete(key); cache.set(key, hit);
       return hit;
     }
     const p = (async () => {
@@ -102,24 +111,30 @@ export class PdfView {
       const vp = page.getViewport({ scale: width / vp1.width });
       const canvas = document.createElement("canvas");
       canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height);
-      const ctx = canvas.getContext("2d");
+      const ctx = canvas.getContext("2d", { alpha: false });
       ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
       await page.render({ canvasContext: ctx, viewport: vp }).promise;
-      const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.9));
+      page.cleanup();                           // ページの描画用の一時データを放す
+      const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", thumb ? 0.75 : 0.9));
+      canvas.width = canvas.height = 0;         // 描画用のメモリをすぐ放す
       return URL.createObjectURL(blob);
     })();
-    this.cache.set(key, p);
-    if (this.cache.size > 40) {                 // 古いものから捨てる(画像をためすぎてメモリを使わないように)
-      const [k, v] = this.cache.entries().next().value;
-      this.cache.delete(k);
+    cache.set(key, p);
+    p.catch(() => { if (cache.get(key) === p) cache.delete(key); });   // 失敗した画像はためない
+    const cap = thumb ? THUMB_CAP : BIG_CAP;
+    while (cache.size > cap) {                  // 古いものから捨てる(画像をためすぎてメモリを使わないように)
+      const [k, v] = cache.entries().next().value;
+      cache.delete(k);
       v.then((u) => URL.revokeObjectURL(u)).catch(() => {});
     }
     return p;
   }
 
   dispose() {
-    for (const p of this.cache.values()) p.then((u) => URL.revokeObjectURL(u)).catch(() => {});
-    this.cache.clear();
+    for (const c of [this.big, this.small]) {
+      for (const p of c.values()) p.then((u) => URL.revokeObjectURL(u)).catch(() => {});
+      c.clear();
+    }
   }
 
   // 用語がページのどこにあるか(割合)。1つのかたまりの中にある時だけ、文字の位置から幅を割り出す

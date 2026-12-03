@@ -707,3 +707,8 @@ window.fetch = async (input, init = {}) => {
 window.LT = backend;
 // タブを閉じる・別のページへ移る時は、マイクを確実に放す
 window.addEventListener("pagehide", () => { backend.mic.close(); });
+// 画面を隠した・閉じる時は、間隔を待たずにノートをすぐ保存する(自動保存は15秒に1回にまとめているので)
+document.addEventListener("visibilitychange", () => {
+  const s = backend.session;
+  if (document.visibilityState === "hidden" && s && !s.done) s.writeNotes(true);
+});

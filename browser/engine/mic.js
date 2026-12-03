@@ -64,15 +64,17 @@ export class Mic {
 
   // 元の音(44.1kHz・48kHz など)を、区間の平均で 16kHz に直す
   _push(x) {
-    const out = [];
+    const buf = new Float32Array(Math.ceil(x.length / this.ratio) + 1);   // 配列を伸ばしながら作るより軽い
+    let n = 0;
     for (let i = 0; i < x.length; i++) {
       this.acc += x[i]; this.accN++;
       this.pos += 1;
-      if (this.pos >= this.ratio) { out.push(this.acc / this.accN); this.acc = 0; this.accN = 0; this.pos -= this.ratio; }
+      if (this.pos >= this.ratio) { buf[n++] = this.acc / this.accN; this.acc = 0; this.accN = 0; this.pos -= this.ratio; }
     }
-    if (!out.length) return;
-    this.parts.push(Float32Array.from(out));
-    this.length += out.length;
+    if (!n) return;
+    const out = buf.subarray(0, n);
+    this.parts.push(out);
+    this.length += n;
     const keep = RATE * 120;                         // 2分より古い音は捨てる(処理が追いつかない時)
     while (this.length - this.parts[0].length > keep) this.length -= this.parts.shift().length;
     this._check();
