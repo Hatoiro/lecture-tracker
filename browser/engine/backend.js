@@ -296,6 +296,14 @@ class Backend {
     if (!key) { ls.set(KEY_ITEM, null); return; }
     if (!/^[A-Za-z0-9_.\-]{20,300}$/.test(key)) throw new Error("キーの形が正しくありません(英数字と - _ . だけの、20文字以上)");
     ls.set(KEY_ITEM, key);
+    ls.set("lt-ai", "1");                 // キーを保存した時は、AI要約をオンにする(画面もオンになる)
+  }
+
+  // 「AI要約」のチェック:キーが保存されていれば、前回の選択を引き継ぐ(初めてなら標準はオフ)
+  aiDefault() {
+    if (!this.key || !config.AI_SUMMARY) return false;
+    const last = ls.get("lt-ai");
+    return last == null ? config.AI_DEFAULT : last === "1";
   }
 
   status() {
@@ -303,7 +311,7 @@ class Backend {
       engine: this.models && this.models.ready ? this.models.label : null,
       started: !!this.session, state: this.state, message: this.message, error: this.error, progress: this.progress,
       has_key: !!this.key, key_name: "Gemini APIキー",
-      defaults: { seconds: config.CHUNK_SECONDS, ai: config.AI_DEFAULT && !!this.key, deck_mode: config.DECK_MODE, save_audio: false },
+      defaults: { seconds: config.CHUNK_SECONDS, ai: this.aiDefault(), deck_mode: config.DECK_MODE, save_audio: false },
       limits: { min: config.CHUNK_MIN, max: config.CHUNK_MAX },
     };
   }

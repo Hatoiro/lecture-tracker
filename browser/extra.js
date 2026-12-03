@@ -98,6 +98,8 @@ export async function init(LT, problems) {
   };
   $("su-key-save").addEventListener("click", () => setTimeout(renderKey, 300));
   $("su-ai").addEventListener("change", () => {
+    // 次に開いた時のために、選んだ状態を覚えておく
+    try { localStorage.setItem("lt-ai", $("su-ai").checked ? "1" : "0"); } catch (e) { /* 覚えられなくても動く */ }
     // キーを消した後でも、入力欄が出るように(app.js は最初に読んだ「キーあり」を覚えているため)
     const box = $("su-key");
     if ($("su-ai").checked && !LT.key) box.hidden = false;
