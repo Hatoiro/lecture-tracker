@@ -86,9 +86,23 @@ export async function init(LT, problems) {
   keyDel.type = "button";
   keyRow.append(keyText, keyDel);
   $("su-key").after(keyRow);
+  // キーを「このブラウザに保存する」か、「このタブを閉じたら消す」か(共用のパソコン向け)
+  const remember = el("label", "check muted remember-key");
+  const rememberBox = el("input");
+  rememberBox.type = "checkbox";
+  rememberBox.checked = (() => { try { return localStorage.getItem("lt-remember-key") !== "0"; } catch (e) { return true; } })();
+  remember.append(rememberBox, el("span", null, "このブラウザに保存して、次からも使う(共用のパソコンではチェックを外す。外すと、このタブを閉じた時に消えます)"));
+  $("su-key-input").closest(".row").after(remember);
+  LT.rememberKey = rememberBox.checked;
+  rememberBox.onchange = () => {
+    LT.rememberKey = rememberBox.checked;
+    try { localStorage.setItem("lt-remember-key", rememberBox.checked ? "1" : "0"); } catch (e) { /* 覚えられなくても動く */ }
+  };
   const renderKey = () => {
     keyRow.hidden = !LT.key;
-    keyText.textContent = "Gemini APIキー:このブラウザに保存済み";
+    let saved = false;
+    try { saved = !!localStorage.getItem("lt-gemini-key"); } catch (e) { /* 使えない */ }
+    keyText.textContent = saved ? "Gemini APIキー:このブラウザに保存済み" : "Gemini APIキー:このタブを閉じるまで使います(保存していません)";
   };
   keyDel.onclick = async () => {
     await fetch("/api/setup/key", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: "" }) });
@@ -181,6 +195,31 @@ export async function init(LT, problems) {
   }
   renderStore();
   $("su-file").addEventListener("change", () => setTimeout(renderStore, 3000));
+
+  // 共用のパソコンで使い終わった時:このブラウザから全部消す
+  const wipe = el("div", "wipe-box");
+  const wipeBtn = el("button", "btn btn-small", "このブラウザから全部消す");
+  wipeBtn.type = "button";
+  wipe.append(el("p", "muted", "資料・ノート・APIキー・設定・ダウンロードしたモデルを、このブラウザから消します。共用のパソコンで使い終わった時に。"), wipeBtn);
+  $("su-store-pdfs").after(wipe);
+  let wipeArmed = null;
+  wipeBtn.onclick = async () => {
+    if (!wipeArmed) {
+      wipeBtn.textContent = "もう一度押すと、全部消します(元に戻せません)";
+      wipeArmed = setTimeout(() => { wipeBtn.textContent = "このブラウザから全部消す"; wipeArmed = null; }, 4000);
+      return;
+    }
+    clearTimeout(wipeArmed);
+    wipeBtn.disabled = true;
+    try {
+      await LT.wipeAll();
+      location.reload();
+    } catch (e) {
+      wipeBtn.disabled = false;
+      wipeBtn.textContent = "このブラウザから全部消す";
+      alertBox(e.message);
+    }
+  };
 
   // ---- 授業中:ノートを保存・閉じる前の確認 ----
   $("btn-save-notes").onclick = async () => {

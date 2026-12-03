@@ -74,6 +74,13 @@ def build_html():
     n = "index.html"
     s = sub(s, '<title>講義トラッカー</title>\n<link rel="stylesheet" href="/static/app.css">',
             '<title>講義トラッカー</title>\n<meta name="description" content="授業の音声から、いま説明しているスライドのページを追う。ブラウザの中だけで動く">\n'
+            # 通信先を限る(CSP):自分のファイル・モデルの置き場所(Hugging Face)・AI要約(Gemini)だけ。
+            # 音声やノートを、ほかの場所へ送る道をふさぐ。WebAssembly(文字起こし)のために wasm-unsafe-eval だけ許す
+            '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'wasm-unsafe-eval\'; '
+            'worker-src \'self\'; connect-src \'self\' https://huggingface.co https://*.huggingface.co https://*.hf.co '
+            'https://generativelanguage.googleapis.com; img-src \'self\' blob: data:; style-src \'self\'; font-src \'self\' data:; '
+            'media-src \'self\' blob:; object-src \'none\'; base-uri \'none\'; form-action \'none\'">\n'
+            '<meta name="referrer" content="no-referrer">\n'
             '<link rel="icon" href="icon.svg" type="image/svg+xml">\n<link rel="stylesheet" href="app.css">\n<link rel="stylesheet" href="extra.css">', n)
     s = sub(s, '<script src="/static/app.js"></script>', '<script type="module" src="main.js"></script>', n)
     s = sub(s, '\n        · <a href="/debug">確認用の画面</a>', '', n)

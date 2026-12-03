@@ -110,7 +110,10 @@ export class AIWorker {
     this.queue = []; this.busy = false; this.lastCall = 0;
   }
   start() {}
-  submit(job) { this.queue.push(job); this._run(); }
+  submit(job) {
+    if (this.queue.length >= 20) this.queue.shift();      // 待ちが増えすぎたら、古い依頼から捨てる(通信の上限で詰まった時など)
+    this.queue.push(job); this._run();
+  }
   pending() { return this.queue.length + (this.busy ? 1 : 0); }
   async _run() {
     if (this.busy) return;

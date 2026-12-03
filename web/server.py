@@ -20,6 +20,32 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlparse
 
+LOOPBACK = {"127.0.0.1", "localhost", "::1", "[::1]"}
+MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+
+
+def _hostname(value):
+    """ "127.0.0.1:8765" や "[::1]:8765" から、ホスト名だけを取り出す"""
+    if not value:
+        return ""
+    try:
+        return (urlparse("//" + value).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def local_request_ok(headers):
+    """このパソコンの中のページからの通信だけを通す。
+    Host が 127.0.0.1 / localhost 以外(DNS リバインディング:悪意のあるサイトが自分のドメインをこのパソコンに向ける攻撃)や、
+    別のサイトの Origin からの操作は断る"""
+    if _hostname(headers.get("host")) not in LOOPBACK:
+        return False
+    origin = headers.get("origin")
+    if origin and origin != "null":
+        if _hostname(urlparse(origin).netloc) not in LOOPBACK or urlparse(origin).netloc != headers.get("host"):
+            return False
+    return True
+
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -142,10 +168,9 @@ def create_app(session=None, info=None, mic=None, on_finished=None, launcher=Non
     @app.middleware("http")
     async def guard(request: Request, call_next):
         p = request.url.path
-        if request.method == "POST":          # 別のサイトのページから操作されないように
-            origin = request.headers.get("origin")
-            if origin and urlparse(origin).netloc != request.headers.get("host"):
-                return JSONResponse({"error": "forbidden"}, status_code=403)
+        # このパソコンの中のページからだけ使える(別のサイトや、DNS リバインディングで読まれ・操作されないように)
+        if not local_request_ok(request.headers):
+            return JSONResponse({"error": "forbidden"}, status_code=403)
         if session is None and p.startswith("/api/") and not p.startswith("/api/setup"):
             return JSONResponse({"error": "not_started"}, status_code=409)
         resp = await call_next(request)
@@ -193,6 +218,11 @@ def create_app(session=None, info=None, mic=None, on_finished=None, launcher=Non
     async def setup_upload(request: Request, name: str = "slides.pdf"):
         if launcher is None or session is not None:
             return JSONResponse({"error": "いまは使えません"}, status_code=409)
+        try:                                       # 大きさは、読み込む前に確かめる
+            if int(request.headers.get("content-length") or 0) > MAX_UPLOAD_BYTES:
+                return JSONResponse({"error": "ファイルが大きすぎます(200MBまで)"}, status_code=413)
+        except ValueError:
+            return JSONResponse({"error": "大きさが分かりません"}, status_code=400)
         data = await request.body()
         try:
             return {"path": launcher.save_upload(name, data)}
@@ -369,6 +399,9 @@ def create_app(session=None, info=None, mic=None, on_finished=None, launcher=Non
 
     @app.websocket("/ws")
     async def ws(websocket: WebSocket):
+        if not local_request_ok(websocket.headers):
+            await websocket.close(code=1008)      # このパソコンの中のページ以外からは使えない
+            return
         if session is None:
             await websocket.close(code=1013)      # まだ授業が始まっていない
             return

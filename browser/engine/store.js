@@ -28,3 +28,14 @@ export const put = (store, v) => tx(store, "readwrite", (s) => s.put(v));
 export const get = (store, id) => tx(store, "readonly", (s) => s.get(id));
 export const del = (store, id) => tx(store, "readwrite", (s) => s.delete(id));
 export const all = (store) => tx(store, "readonly", (s) => s.getAll());
+
+// このブラウザから、講義トラッカーのデータベースを丸ごと消す(共用のパソコンで使い終わった時など)
+export async function deleteAll() {
+  if (dbp) { try { (await dbp).close(); } catch (e) { /* すでに閉じている */ } dbp = null; }
+  await new Promise((resolve, reject) => {
+    const r = indexedDB.deleteDatabase(DB);
+    r.onsuccess = () => resolve();
+    r.onerror = () => reject(r.error);
+    r.onblocked = () => resolve();      // ほかのタブが開いている時は、そのタブを閉じた時に消える
+  });
+}

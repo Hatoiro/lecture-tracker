@@ -3,7 +3,7 @@
 // 音声はこのブラウザの中で処理し、外へは送らない
 import { env, pipeline } from "../vendor/transformers/transformers.min.js";
 
-env.allowLocalModels = false;
+env.allowLocalModels = false;            // モデルは Hugging Face の、版を固定したものだけを使う
 env.useBrowserCache = true;
 env.backends.onnx.wasm.wasmPaths = new URL("../vendor/transformers/", import.meta.url).href;
 
@@ -18,16 +18,16 @@ async function hasF16() {
   } catch (e) { return false; }
 }
 
-async function load({ asrModel, device, embedModel }) {
+async function load({ asrModel, asrRev, device, embedModel, embedRev }) {
   const progress = (what) => (p) => post({ type: "progress", what, ...p });
   if (!emb) {
     try {
-      emb = await pipeline("feature-extraction", embedModel, { device: "wasm", dtype: "q8", progress_callback: progress("embed") });
+      emb = await pipeline("feature-extraction", embedModel, { device: "wasm", dtype: "q8", revision: embedRev, progress_callback: progress("embed") });
     } catch (e) {
-      emb = await pipeline("feature-extraction", embedModel, { device: "wasm", dtype: "fp32", progress_callback: progress("embed") });
+      emb = await pipeline("feature-extraction", embedModel, { device: "wasm", dtype: "fp32", revision: embedRev, progress_callback: progress("embed") });
     }
   }
-  if (!asr || asrInfo.model !== asrModel || asrInfo.device !== device) {
+  if (!asr || asrInfo.model !== asrModel || asrInfo.rev !== asrRev || asrInfo.device !== device) {
     if (asr) { try { await asr.dispose(); } catch (e) { /* 片付けに失敗しても続ける */ } }
     // モデルによって用意されている重みの形式が違うので、候補を順に試す(無い形式はすぐ失敗する)
     const f16 = device === "webgpu" && (await hasF16());
@@ -39,8 +39,8 @@ async function load({ asrModel, device, embedModel }) {
     asr = null;
     for (const dtype of cands) {
       try {
-        asr = await pipeline("automatic-speech-recognition", asrModel, { device, dtype, progress_callback: progress("asr") });
-        asrInfo = { model: asrModel, device, dtype };
+        asr = await pipeline("automatic-speech-recognition", asrModel, { device, dtype, revision: asrRev, progress_callback: progress("asr") });
+        asrInfo = { model: asrModel, rev: asrRev, device, dtype };
         break;
       } catch (e) { lastErr = e; post({ type: "log", text: `形式 ${JSON.stringify(dtype)} は使えませんでした:${e.message || e}` }); }
     }

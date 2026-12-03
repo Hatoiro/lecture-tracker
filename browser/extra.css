@@ -74,3 +74,9 @@
 /* 詳細設定の見出しの横:AI要約のオン・オフ */
 .adv-state { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--muted); padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); }
 .adv-state.on { color: var(--text); border-color: var(--line-strong); background: var(--tint); }
+
+/* APIキーの保存の選び方・全部消す */
+.remember-key { margin-top: 8px; font-size: 13px; }
+.wipe-box { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.wipe-box p { margin: 0 0 8px; }
+.wipe-box .btn { color: var(--red-text); }

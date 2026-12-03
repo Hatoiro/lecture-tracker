@@ -1,21 +1,7 @@
 // マイクの録音(ブラウザの中だけ)。録音は止めずに続け、Whisper 用の 16kHz の音に直してためておく
 const RATE = 16000;
 
-const WORKLET = `
-class Tap extends AudioWorkletProcessor {
-  constructor() { super(); this.buf = new Float32Array(4096); this.n = 0; }
-  process(inputs) {
-    const ch = inputs[0] && inputs[0][0];
-    if (ch) {
-      for (let i = 0; i < ch.length; i++) {
-        this.buf[this.n++] = ch[i];
-        if (this.n === this.buf.length) { this.port.postMessage(this.buf.slice(0)); this.n = 0; }
-      }
-    }
-    return true;
-  }
-}
-registerProcessor("lt-tap", Tap);`;
+// 録音の部品(AudioWorklet)は、別のファイル(mic-worklet.js)。CSP で blob: を許さなくて済むように
 
 // マイクの一覧。Chrome の「既定」「通信」は本物のマイクの別名なので一覧から外し、
 // 「既定」が指している本物のマイクに default の印を付ける(同じマイクが2回並ばないように)
@@ -47,9 +33,18 @@ export class Mic {
       audio: { deviceId: deviceId ? { exact: deviceId } : undefined, channelCount: 1,
                echoCancellation: false, noiseSuppression: false, autoGainControl: true },
     });
+    try {
+      await this._connect();
+    } catch (e) {                                // 途中で失敗したら、マイクを確実に放す
+      await this.close();
+      throw e;
+    }
+    return this.name;
+  }
+
+  async _connect() {
     this.ctx = new AudioContext();
-    const url = URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" }));
-    await this.ctx.audioWorklet.addModule(url);
+    await this.ctx.audioWorklet.addModule(new URL("./mic-worklet.js", import.meta.url));
     const src = this.ctx.createMediaStreamSource(this.stream);
     this.node = new AudioWorkletNode(this.ctx, "lt-tap");
     this.node.port.onmessage = (e) => this._push(e.data);
@@ -63,8 +58,9 @@ export class Mic {
     this.deviceId = track && track.getSettings ? track.getSettings().deviceId || deviceId : deviceId;
     track.onended = () => { this.ended = true; if (this.waiter) this.waiter.reject(new Error("マイクが使えなくなりました")); };
     this.ended = false;
-    return this.name;
   }
+
+  get isOpen() { return !!this.stream; }
 
   // 元の音(44.1kHz・48kHz など)を、区間の平均で 16kHz に直す
   _push(x) {
@@ -118,7 +114,8 @@ export class Mic {
 
   async close() {
     this.cancel();
-    if (this.stream) this.stream.getTracks().forEach((t) => t.stop());
+    if (this.node) { try { this.node.port.onmessage = null; this.node.disconnect(); } catch (e) { /* すでに切れている */ } this.node = null; }
+    if (this.stream) this.stream.getTracks().forEach((t) => t.stop());   // マイクを放す(ブラウザのマイク使用中の表示も消える)
     if (this.ctx) { try { await this.ctx.close(); } catch (e) { /* すでに閉じている */ } }
     this.stream = null; this.ctx = null;
     this.clear();
@@ -127,7 +124,7 @@ export class Mic {
 
 // 模擬のマイク(テスト用):すぐに「話し声らしい音」を返す
 export class MockMic {
-  constructor(delay = 150, name = "模擬マイク") { this.name = name; this.backlog = 0; this.delay = delay; }
+  constructor(delay = 150, name = "模擬マイク") { this.name = name; this.backlog = 0; this.delay = delay; this.isOpen = true; }
   async open() { return this.name; }
   async take(seconds) {
     await new Promise((r) => setTimeout(r, this.delay));

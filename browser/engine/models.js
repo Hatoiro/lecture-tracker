@@ -1,21 +1,23 @@
 // 文字起こし・ベクトル化のモデルを使う窓口(本物は worker.js。試験用に、モデルを使わない「模擬」もある)
 export const ASR_MODELS = {
-  high:  { id: "onnx-community/whisper-large-v3-turbo", label: "高精度(Whisper large-v3-turbo)", size: "約1.6GB", needGpu: true },
-  std:   { id: "onnx-community/whisper-small", label: "標準(Whisper small)", size: "約400MB", needGpu: false },
-  light: { id: "onnx-community/whisper-base", label: "軽量(Whisper base)", size: "約200MB", needGpu: false },
+  // rev:モデルの版を固定する(モデルの置き場所で中身が差し替えられても、確かめた版だけを使う)
+  high:  { id: "onnx-community/whisper-large-v3-turbo", rev: "360ebcde2559d60bb474678be3c1de9ef347d01a", label: "高精度(Whisper large-v3-turbo)", size: "約1.6GB", needGpu: true },
+  std:   { id: "onnx-community/whisper-small", rev: "36050c46d777d46dc4b5f43f6d90574fc38f8732", label: "標準(Whisper small)", size: "約400MB", needGpu: false },
+  light: { id: "onnx-community/whisper-base", rev: "27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c", label: "軽量(Whisper base)", size: "約200MB", needGpu: false },
 };
 export const EMBED_MODEL = "Xenova/paraphrase-multilingual-MiniLM-L12-v2";
+export const EMBED_REV = "2c4055b12046f11709e9df2c122e59ffbdc2f900";
 
 export async function hasWebGPU() {
   try { return !!(navigator.gpu && (await navigator.gpu.requestAdapter())); } catch (e) { return false; }
 }
 
 // 以前ダウンロードしたモデルが、このブラウザに残っているか(残っていれば、開いた時に自動で準備する)
-export async function isCached(modelId) {
+export async function isCached(modelId, rev) {
   try {
     const c = await caches.open("transformers-cache");
     const keys = await c.keys();
-    return keys.some((r) => r.url.includes(modelId + "/")) && keys.some((r) => r.url.includes(EMBED_MODEL + "/"));
+    return keys.some((r) => r.url.includes(`${modelId}/resolve/${rev}/`)) && keys.some((r) => r.url.includes(`${EMBED_MODEL}/resolve/${EMBED_REV}/`));
   } catch (e) { return false; }
 }
 
@@ -49,7 +51,7 @@ export class Models {
   }
   async load(key, device) {
     const m = ASR_MODELS[key];
-    await this._call({ type: "load", asrModel: m.id, device, embedModel: EMBED_MODEL });
+    await this._call({ type: "load", asrModel: m.id, asrRev: m.rev, device, embedModel: EMBED_MODEL, embedRev: EMBED_REV });
     this.ready = true;
     this.label = `${m.label}・${device === "webgpu" ? "GPU" : "CPU"}`;
   }

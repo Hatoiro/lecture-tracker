@@ -50,10 +50,22 @@ async function pageLines(page) {
 }
 
 // PDF を読んで、SlideDeck が使う形にする:{name, pages:[{width,height,text}], lines:[[page,rect,text,size]]}
+export const MAX_PAGES = 600;          // 1つの資料のページ数の上限(異常に大きいPDFでブラウザが固まらないように)
+const READ_TIMEOUT = 90 * 1000;         // 読み込みの時間の上限
+
 export async function readPdf(name, data) {
   const doc = await openPdf(data);
+  if (doc.numPages > MAX_PAGES) {
+    await doc.destroy();
+    throw new Error(`ページが多すぎます(${MAX_PAGES}ページまで)`);
+  }
+  const deadline = Date.now() + READ_TIMEOUT;
   const pages = [], lines = [], detail = [];
   for (let i = 1; i <= doc.numPages; i++) {
+    if (Date.now() > deadline) {
+      await doc.destroy();
+      throw new Error("PDFの読み込みに時間がかかりすぎました(壊れているか、複雑すぎる可能性があります)");
+    }
     const page = await doc.getPage(i);
     const pl = await pageLines(page);
     pages.push({ width: pl.width, height: pl.height, text: pl.lines.map((l) => l.text).join(" ") });
@@ -65,6 +77,11 @@ export async function readPdf(name, data) {
 }
 
 // ページの画像・用語の位置(資料ごとに1つ)
+// 使い終わった資料の後片付け(画像の URL と pdf.js の中身を捨てる)
+export function disposePdf(pdf) {
+  try { if (pdf && pdf.doc) pdf.doc.destroy(); } catch (e) { /* 片付けに失敗しても続ける */ }
+}
+
 export class PdfView {
   constructor(pdf) {
     this.pdf = pdf;              // readPdf の結果
@@ -74,7 +91,11 @@ export class PdfView {
   async image(n, width) {        // n:1始まり
     width = Math.max(80, Math.min(2400, Math.floor(width / 40) * 40));
     const key = `${n}:${width}`;
-    if (this.cache.has(key)) return this.cache.get(key);
+    if (this.cache.has(key)) {                  // 最近使った画像は、捨てる順番を後ろに回す
+      const hit = this.cache.get(key);
+      this.cache.delete(key); this.cache.set(key, hit);
+      return hit;
+    }
     const p = (async () => {
       const page = await this.pdf.doc.getPage(n);
       const vp1 = page.getViewport({ scale: 1 });
@@ -94,6 +115,11 @@ export class PdfView {
       v.then((u) => URL.revokeObjectURL(u)).catch(() => {});
     }
     return p;
+  }
+
+  dispose() {
+    for (const p of this.cache.values()) p.then((u) => URL.revokeObjectURL(u)).catch(() => {});
+    this.cache.clear();
   }
 
   // 用語がページのどこにあるか(割合)。1つのかたまりの中にある時だけ、文字の位置から幅を割り出す

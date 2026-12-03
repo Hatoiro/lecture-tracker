@@ -4,7 +4,7 @@ import { geminiCaller } from "./ai.js";
 import { config } from "./config.js";
 import { Mic, MockMic, askPermission, listMics } from "./mic.js";
 import { ASR_MODELS, Models, MockModels, hasWebGPU, demoVec, isCached } from "./models.js";
-import { PdfView, readPdf } from "./pdfdeck.js";
+import { PdfView, disposePdf, readPdf } from "./pdfdeck.js";
 import { summaryText } from "./notes.js";
 import { eventJson, groupJson, stateJson, statusJson } from "./serialize.js";
 import { Session } from "./session.js";
@@ -13,7 +13,9 @@ import * as db from "./store.js";
 import { cleanTranscript } from "./text.js";
 
 // 試験用:?mock=1 でモデルとマイクを模擬に、?mock=models でモデルだけ模擬に(マイクは本物)
-const MOCK_PARAM = new URLSearchParams(location.search).get("mock");
+// (試験用なので、手元のサーバー(localhost)で開いた時だけ使える。公開しているページでは無視する)
+const LOCAL = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+const MOCK_PARAM = LOCAL ? new URLSearchParams(location.search).get("mock") : null;
 const MOCK_MODELS = MOCK_PARAM != null;
 const MOCK = MOCK_MODELS && MOCK_PARAM !== "models";
 const KEY_ITEM = "lt-gemini-key";
@@ -31,6 +33,7 @@ export async function askPersist() {
   try { if (navigator.storage && navigator.storage.persist && !(await navigator.storage.persisted())) await navigator.storage.persist(); } catch (e) { /* 使えなくても動く */ }
 }
 const MAX_UPLOAD = 200 * 1024 * 1024;
+const MAX_STORED_PDFS = 50;            // このブラウザにためておける資料の数
 const MIC_HELP = [
   "ブラウザのアドレス欄の左(鍵やマイクの印)を押して、このページのマイクを「許可」にする",
   "パソコンの設定で、ブラウザ(Chrome・Edge など)にマイクの使用を許可する(Mac:システム設定 → プライバシーとセキュリティ → マイク)",
@@ -92,7 +95,7 @@ class Backend {
   async autoload() {                 // 前回ダウンロードしたモデルが残っていれば、開いた時にすぐ準備する
     await this.env();
     const key = this.defaultModel();
-    if (!(MOCK_MODELS || await isCached(ASR_MODELS[key].id))) return;
+    if (!(MOCK_MODELS || await isCached(ASR_MODELS[key].id, ASR_MODELS[key].rev))) return;
     if (!(await this._lock(false))) return;      // 別のタブで使っている時は、自動では読み込まない
     this.loadModels(key);
   }
@@ -202,18 +205,48 @@ class Backend {
   }
 
   async addPdf(name, file) {
+    // 大きさは、読み込む前に確かめる(巨大なファイルを丸ごと読んでブラウザが固まらないように)
+    if (!file || typeof file.size !== "number") throw new Error("ファイルを読み込めませんでした");
+    if (file.size > MAX_UPLOAD) throw new Error("ファイルが大きすぎます(200MBまで)");
+    const count = (await db.all("pdfs").catch(() => [])).length;
+    if (count >= MAX_STORED_PDFS) throw new Error(`保存できる資料は ${MAX_STORED_PDFS} 個までです。設定画面の「このブラウザに保存しているもの」から、使わない資料を削除してください`);
     const data = await file.arrayBuffer();
     const head = new TextDecoder().decode(new Uint8Array(data.slice(0, 4)));
     if (head !== "%PDF") throw new Error("PDFファイルではありません");
-    if (data.byteLength > MAX_UPLOAD) throw new Error("ファイルが大きすぎます(200MBまで)");
     const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    await readPdf(name, data);                     // 読めるか先に確かめる
-    await db.put("pdfs", { id, name, data, added: Date.now() });
+    disposePdf(await readPdf(name, data));         // 読めるか先に確かめる(確かめた中身はすぐ捨てる)
+    try {
+      await db.put("pdfs", { id, name, data, added: Date.now() });
+    } catch (e) {
+      throw new Error("ブラウザの保存領域が足りません。使わない資料やノートを削除してください");
+    }
     askPersist();
     return id;
   }
 
-  async removePdf(id) { await db.del("pdfs", id); this.parsed.delete(id); }
+  async removePdf(id) {
+    await db.del("pdfs", id);
+    const p = this.parsed.get(id);
+    this.parsed.delete(id);
+    if (p) p.then(disposePdf).catch(() => {});
+  }
+
+  // 共用のパソコンなどで使い終わった時:このブラウザから、講義トラッカーのデータを全部消す
+  // (資料・ノート・APIキー・設定・ダウンロードしたモデル)
+  async wipeAll() {
+    if (this.session && !this.session.done) throw new Error("授業中は消せません。授業を終えてから消してください");
+    await this.mic.close();
+    if (this.models && this.models.dispose) this.models.dispose();
+    this.models = null;
+    if (this._releaseLock) { this._releaseLock(); this._releaseLock = null; }
+    for (const p of this.parsed.values()) p.then(disposePdf).catch(() => {});
+    this.parsed.clear();
+    await db.deleteAll();
+    for (const st of [localStorage, sessionStorage]) {
+      try { for (const k of Object.keys(st)) if (k.startsWith("lt-")) st.removeItem(k); } catch (e) { /* 使えない時は飛ばす */ }
+    }
+    try { await caches.delete("transformers-cache"); } catch (e) { /* 使えない時は飛ばす */ }
+  }
 
   // ---------------- マイク ----------------
   async refreshMics() {
@@ -262,11 +295,16 @@ class Backend {
     if (!this.micDevices.length) await this.refreshMics();
     const d = this.micDevices[index];
     if (!d) return [false, "マイクの番号が正しくありません"];
-    if (this.session) {
+    if (this.session && !this.session.paused) {
       try {
         await this.mic.open(d.id);
-      } catch (e) { return [false, `このマイクは使えませんでした:${e.message}`]; }
+      } catch (e) {
+        try { this.info.mic = await this.openMic(); } catch (e2) { /* 元のマイクも開けない時は、録音の繰り返しの中で再試行する */ }
+        return [false, `このマイクは使えませんでした:${e.message}`];
+      }
       this.info.mic = d.name;
+    } else if (this.session) {
+      this.info.mic = d.name;                    // 一時停止中:再開する時に、このマイクを開く
     }
     if (this.micLabeled) this._remember(d);
     return [true, d.name];
@@ -290,12 +328,20 @@ class Backend {
   }
 
   // ---------------- APIキー(任意・このブラウザにだけ保存)----------------
-  get key() { return (ls.get(KEY_ITEM) || "").trim(); }
-  saveKey(key) {
+  // 「このブラウザに保存する」なら localStorage、外したら sessionStorage(このタブを閉じると消える。共用のパソコン向け)
+  get key() {
+    let k = ls.get(KEY_ITEM) || "";
+    if (!k) { try { k = sessionStorage.getItem(KEY_ITEM) || ""; } catch (e) { /* 使えない */ } }
+    return k.trim();
+  }
+  saveKey(key, remember = this.rememberKey !== false) {
     key = (key || "").trim();
-    if (!key) { ls.set(KEY_ITEM, null); return; }
+    ls.set(KEY_ITEM, null);
+    try { sessionStorage.removeItem(KEY_ITEM); } catch (e) { /* 使えない */ }
+    if (!key) return;
     if (!/^[A-Za-z0-9_.\-]{20,300}$/.test(key)) throw new Error("キーの形が正しくありません(英数字と - _ . だけの、20文字以上)");
-    ls.set(KEY_ITEM, key);
+    if (remember) ls.set(KEY_ITEM, key);
+    else { try { sessionStorage.setItem(KEY_ITEM, key); } catch (e) { throw new Error("このブラウザでは、キーを一時的に置いておけません"); } }
     ls.set("lt-ai", "1");                 // キーを保存した時は、AI要約をオンにする(画面もオンになる)
   }
 
@@ -472,7 +518,7 @@ class Backend {
   async finish() {
     const s = this.session;
     if (s.shutting_down) return "same";
-    this.mic.cancel();
+    this.mic.close();                            // まずマイクを放す
     this.info.notes = this.demo ? "デモなので保存していません" : "このブラウザの中(設定画面の「これまでのノート」から、書き起こしを含む全文を取り出せます)";
     (async () => {
       s.onNotes = null;
@@ -522,7 +568,7 @@ class Backend {
       try { return json({ path: await this.addPdf(q.get("name") || "slides.pdf", body) }); } catch (e) { return json({ error: e.message }, 400); }
     }
     if (p === "/api/setup/key") {
-      try { this.saveKey(body.key); return json({ result: "ok" }); } catch (e) { return json({ error: e.message }, 400); }
+      try { this.saveKey(body.key, body.remember == null ? this.rememberKey !== false : !!body.remember); return json({ result: "ok" }); } catch (e) { return json({ error: e.message }, 400); }
     }
     if (p === "/api/setup/demo") {
       const [result, error] = await this.startDemo();
@@ -585,10 +631,17 @@ class Backend {
     const s = this.session;
     const a = b.action;
     let result;
-    if (a === "pause") result = s.setPause(true);
-    else if (a === "resume") result = s.setPause(false);
-    else if (a === "toggle_pause") result = s.setPause(!s.paused);
-    else if (a === "off") result = s.setOff();
+    if (a === "pause" || a === "resume" || a === "toggle_pause") {
+      // 一時停止中はマイクを放す(ブラウザのマイク使用中の表示も消える)。再開する時に開き直す
+      const want = a === "pause" ? true : a === "resume" ? false : !s.paused;
+      if (!want && !this.mic.isOpen) {
+        try { this.info.mic = await this.openMic(); } catch (e) {
+          return [{ result: "invalid", error: `マイクを開けませんでした:${e.message}`, status: statusJson(s) }, 400];
+        }
+      }
+      result = s.setPause(want);
+      if (s.paused) await this.mic.close();
+    } else if (a === "off") result = s.setOff();
     else if (a === "split") result = s.splitTopic();
     else if (a === "page") result = Number.isInteger(Number(b.page)) ? s.setPage(Number(b.page) - 1) : "invalid";
     else if (a === "speed") result = s.setSpeed(Number(b.seconds)) ? "ok" : "invalid";
@@ -598,7 +651,6 @@ class Backend {
       return ok ? [{ result: "ok", mic: detail, status: statusJson(s) }] : [{ result: "invalid", error: detail }, 400];
     } else if (a === "finish") result = await this.finish();
     else return [{ result: "unknown", error: `知らない操作です:${a}` }, 400];
-    if (a === "pause" || a === "toggle_pause") { if (s.paused) this.mic.cancel(); }
     return [{ result, status: statusJson(s) }, result === "invalid" ? 400 : 200];
   }
 
@@ -653,3 +705,5 @@ window.fetch = async (input, init = {}) => {
   return realFetch(input, init);
 };
 window.LT = backend;
+// タブを閉じる・別のページへ移る時は、マイクを確実に放す
+window.addEventListener("pagehide", () => { backend.mic.close(); });
