@@ -36,7 +36,8 @@ async function load({ asrModel, asrRev, device, embedModel, embedRev }) {
     // モデルによって用意されている重みの形式が違うので、候補を順に試す(無い形式はすぐ失敗する)
     const f16 = device === "webgpu" && (await hasF16());
     const cands = device === "webgpu"
-      ? [...(f16 ? [{ encoder_model: "fp16", decoder_model_merged: "q4f16" }, { encoder_model: "fp16", decoder_model_merged: "q4" }] : []),
+      // 半精度(fp16)のエンコーダーは large-v3-turbo でだけ使う(small・base では文字起こしが壊れることを確かめたため)
+      ? [...(f16 && /large/.test(asrModel) ? [{ encoder_model: "fp16", decoder_model_merged: "q4f16" }, { encoder_model: "fp16", decoder_model_merged: "q4" }] : []),
          { encoder_model: "fp32", decoder_model_merged: "q4" }, { encoder_model: "fp32", decoder_model_merged: "fp32" }]
       : [{ encoder_model: "q8", decoder_model_merged: "q8" }, { encoder_model: "fp32", decoder_model_merged: "q8" }];
     let lastErr = null;
