@@ -9,8 +9,8 @@
 <body>
 <!-- ===== はじめる画面(授業を始める前だけ表示) ===== -->
 <div class="setup" id="setup" hidden>
-  <div class="setup-card">
-    <div class="brand">
+  <div class="setup-wrap">
+    <div class="brand setup-brand">
       <div class="logo" aria-hidden="true">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h10a4 4 0 0 1 4 4v12H9a4 4 0 0 1-4-4z"/><path d="M9 9h6M9 13h4"/></svg>
       </div>
@@ -20,12 +20,13 @@
       </div>
     </div>
 
+    <div class="setup-card">
     <div class="setup-state" id="su-state" role="status" aria-live="polite" data-state="loading">
       <span class="dot" aria-hidden="true"></span><span id="su-state-text">準備中…</span>
     </div>
 
     <form id="su-form" class="setup-form" autocomplete="off" novalidate>
-      <fieldset>
+      <fieldset class="step">
         <legend>講義資料(PDF)<span class="muted legend-sub">なくても始められます。2コマ続けて使う時は、複数にチェック</span></legend>
         <div class="pdf-list" id="su-pdf-list" role="group" aria-label="講義資料のPDF(複数選べます)"></div>
         <div class="row">
@@ -35,6 +36,15 @@
         <p class="muted" id="su-pdf-note"></p>
       </fieldset>
 
+      <fieldset class="step">
+        <legend>マイク</legend>
+        <select id="su-mic" aria-label="使うマイク"></select>
+        <p class="muted" id="su-mic-note"></p>
+      </fieldset>
+
+      <details class="advanced" id="su-advanced">
+        <summary>詳細設定・AI要約オプション</summary>
+        <div class="advanced-body">
       <fieldset id="su-kind-box">
         <legend>資料の種類</legend>
         <div class="segmented big" role="group" aria-label="資料の種類">
@@ -64,12 +74,6 @@
       </fieldset>
 
       <fieldset>
-        <legend>マイク</legend>
-        <select id="su-mic" aria-label="使うマイク"></select>
-        <p class="muted" id="su-mic-note"></p>
-      </fieldset>
-
-      <fieldset>
         <legend>AI要約</legend>
         <label class="check"><input type="checkbox" id="su-ai"><span>終わったページを AI で要約する(使う時だけ。文字だけが外部のAIに送られます)</span></label>
         <div id="su-key" hidden>
@@ -83,40 +87,48 @@
       </fieldset>
 
       <label class="check muted"><input type="checkbox" id="su-wav"><span>授業の録音も保存する(.wav・1時間で約115MB)</span></label>
+        </div>
+      </details>
+
       <p class="muted" id="su-engine">音声は、このパソコンの中だけで文字にします(外へは送りません)。</p>
 
       <p class="su-error" id="su-error" role="alert" hidden></p>
       <button type="submit" class="btn btn-primary big" id="su-go" disabled>授業を始める</button>
     </form>
+    </div><!-- /setup-card -->
   </div>
 </div>
 
 <div class="app" id="app" data-mode="live" hidden>
 
-  <!-- ===== ヘッダー ===== -->
+  <!-- ===== ヘッダー(高さ固定):左 タイトルと状態 | 中央 区切りの長さ | 右 操作 ===== -->
   <header class="header">
-    <div class="brand">
-      <div class="logo" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h10a4 4 0 0 1 4 4v12H9a4 4 0 0 1-4-4z"/><path d="M9 9h6M9 13h4"/></svg>
+    <div class="h-left">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h10a4 4 0 0 1 4 4v12H9a4 4 0 0 1-4-4z"/><path d="M9 9h6M9 13h4"/></svg>
+        </div>
+        <div class="brand-text">
+          <div class="course" id="course">講義トラッカー</div>
+          <div class="sub mono" id="course-sub">接続中…</div>
+        </div>
       </div>
-      <div class="brand-text">
-        <div class="course" id="course">講義トラッカー</div>
-        <div class="sub mono" id="course-sub">接続中…</div>
+
+      <div class="pill" id="pill" role="status" aria-live="polite">
+        <span class="dot" aria-hidden="true"></span>
+        <span class="pill-label" id="pill-label">接続中</span>
+        <span class="pill-sub" id="pill-sub"></span>
       </div>
-    </div>
 
-    <div class="pill" id="pill" role="status" aria-live="polite">
-      <span class="dot" aria-hidden="true"></span>
-      <span class="pill-label" id="pill-label">接続中</span>
-      <span class="pill-sub" id="pill-sub"></span>
     </div>
-
-    <div class="header-actions">
+    <div class="h-center">
       <div class="segmented" role="group" aria-label="区切りの長さ">
         <button type="button" data-speed="20" aria-pressed="false">20秒</button>
         <button type="button" data-speed="25" aria-pressed="false">25秒</button>
         <button type="button" data-speed="30" aria-pressed="false">30秒</button>
       </div>
+    </div>
+    <div class="header-actions">
       <button type="button" class="btn" id="btn-pause">
         <svg class="ico-pause" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
         <svg class="ico-play" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>
@@ -125,33 +137,6 @@
       <button type="button" class="btn btn-danger" id="btn-finish">授業を終える</button>
     </div>
   </header>
-
-  <!-- ===== ツールバー ===== -->
-  <div class="toolbar">
-    <div class="toolbar-left">
-      <div class="page-ctl">
-      <div class="page-no mono"><span id="page-no">-</span><span class="page-total"> / <span id="page-total">-</span></span></div>
-      <button type="button" class="btn icon" id="btn-prev" aria-label="前のページに修正">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
-      </button>
-      <button type="button" class="btn icon" id="btn-next" aria-label="次のページに修正">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
-      </button>
-      <form class="goto" id="goto-form" autocomplete="off" novalidate>
-        <label for="goto-input" class="muted">ページへ移動</label>
-        <input id="goto-input" type="number" inputmode="numeric" min="1" placeholder="番号">
-        <button type="submit" class="btn">移動</button>
-      </form>
-      <button type="button" class="btn" id="btn-off">いまはスライド外</button>
-      </div>
-      <button type="button" class="btn" id="btn-split" title="いまの区間を終わりにして、次の発言から新しい話題にします(キー:S)">ここで区切る</button>
-      <span class="muted topic-now" id="topic-now"></span>
-    </div>
-    <div class="toolbar-right" id="mic-box" hidden>
-      <label for="mic-select" class="muted">マイク</label>
-      <select id="mic-select" aria-label="使うマイクを選ぶ(次の録音から切り替わります)"></select>
-    </div>
-  </div>
 
   <!-- ===== 本体 ===== -->
   <div class="body">
@@ -166,17 +151,41 @@
           <div class="overlay-sub" id="overlay-sub"></div>
         </div>
       </div>
+      <!-- スライドの操作(いまのページ・前後・番号で移動・スライド外・区切る) -->
+      <div class="toolbar slide-bar">
+      <div class="toolbar-left">
+        <div class="page-ctl">
+        <div class="page-no mono"><span id="page-no">-</span><span class="page-total"> / <span id="page-total">-</span></span></div>
+        <button type="button" class="btn icon" id="btn-prev" aria-label="前のページに修正">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+        </button>
+        <button type="button" class="btn icon" id="btn-next" aria-label="次のページに修正">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+        <form class="goto" id="goto-form" autocomplete="off" novalidate>
+          <label for="goto-input" class="muted">ページへ移動</label>
+          <input id="goto-input" type="number" inputmode="numeric" min="1" placeholder="番号">
+          <button type="submit" class="btn">移動</button>
+        </form>
+        <button type="button" class="btn" id="btn-off">いまはスライド外</button>
+        </div>
+        <button type="button" class="btn" id="btn-split" title="いまの区間を終わりにして、次の発言から新しい話題にします(キー:S)">ここで区切る</button>
+        <span class="muted topic-now" id="topic-now"></span>
+      </div>
+      </div>
       <div class="hint"><span class="hl-sample" aria-hidden="true"></span>先生が口にしたスライド上の用語をハイライト</div>
+
+      <div class="left-bottom">
+      <section aria-labelledby="fs-title">
+        <h2 id="fs-title">ページ一覧(クリックで修正)</h2>
+        <div class="filmstrip" id="filmstrip"></div>
+      </section>
 
       <section aria-labelledby="tl-title">
         <h2 id="tl-title">この授業の流れ(直近20分)</h2>
         <div class="timeline" id="timeline"></div>
       </section>
-
-      <section aria-labelledby="fs-title">
-        <h2 id="fs-title">ページ一覧(クリックで修正)</h2>
-        <div class="filmstrip" id="filmstrip"></div>
-      </section>
+      </div>
     </main>
 
     <!-- 真ん中のバー:ドラッグで左右の大きさを変える(左端まで寄せるとスライドを隠す) -->
@@ -195,8 +204,8 @@
         <button type="button" class="btn btn-primary" id="banner-btn" hidden></button>
       </div>
 
-      <div class="side" id="side">
-        <section class="card">
+      <div class="side panel" id="side">
+        <section class="card sum-card">
           <div class="card-head">
             <h2 id="sum-title">要点</h2>
             <span class="badge" id="sum-badge"></span>
@@ -217,7 +226,7 @@
           </div>
         </section>
 
-        <section class="card">
+        <section class="card kw-card">
           <div class="card-head">
             <h2>キーワード</h2>
             <span class="muted" id="kw-count"></span>
@@ -226,7 +235,7 @@
         </section>
       </div>
 
-      <section class="card feed-card" id="feed-card">
+      <section class="card panel feed-card" id="feed-card">
         <div class="card-head feed-head">
           <h2>ライブ書き起こし</h2>
           <span class="muted">新しい順 · 下へスクロールで遡る · ページ名を押すと要点</span>
@@ -235,12 +244,21 @@
         <div class="feed" id="feed" tabindex="0" aria-label="ライブ書き起こし。スクロールで過去の発言を表示"></div>
       </section>
 
-      <div class="keys muted">
-        キー操作:<kbd>P</kbd> 一時停止 · <kbd>S</kbd> ここで区切る<span class="deck-only"> · <kbd>O</kbd> スライド外 · <kbd>←</kbd><kbd>→</kbd> ページ修正 · <kbd>G</kbd> 番号でページへ移動</span>
-        · <a href="/debug">確認用の画面</a>
-      </div>
+
     </aside>
   </div>
+
+  <!-- ===== 下のステータスバー:キー操作(とマイク) ===== -->
+  <footer class="statusbar">
+    <div class="keys muted">
+        キー操作:<kbd>P</kbd> 一時停止 · <kbd>S</kbd> ここで区切る<span class="deck-only"> · <kbd>O</kbd> スライド外 · <kbd>←</kbd><kbd>→</kbd> ページ修正 · <kbd>G</kbd> 番号でページへ移動</span>
+        · <a href="/debug">確認用の画面</a>
+    </div>
+    <div class="toolbar-right" id="mic-box" hidden>
+      <label for="mic-select" class="muted">マイク</label>
+      <select id="mic-select" aria-label="使うマイクを選ぶ(次の録音から切り替わります)"></select>
+    </div>
+  </footer>
 </div>
 <script src="/static/app.js"></script>
 </body>

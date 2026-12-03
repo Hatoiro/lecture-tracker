@@ -749,7 +749,7 @@ $("btn-finish").onclick = () => {            // 押し間違い防止:2回押す
 // ---------------- 真ん中のバー(スライドと右側の大きさを変える)----------------
 // iPad の Split View のように、バーを左右にドラッグする。左端まで寄せるとスライドを隠す。
 // 次に開いた時も同じ大きさにする
-const SPLIT = { min: 0.22, max: 0.75, collapseAt: 0.15, value: 0.5, collapsed: false };
+const SPLIT = { min: 0.22, max: 0.75, collapseAt: 0.15, value: 0.55, collapsed: false };
 const divider = $("divider");
 
 function applySplit(save) {
@@ -810,7 +810,7 @@ divider.addEventListener("keydown", (e) => {        // キーボードでも動�
   e.stopPropagation();                               // ← → でページが変わらないように
   applySplit(true); refreshSlideImage();
 });
-SPLIT.value = Math.min(SPLIT.max, Math.max(SPLIT.min, Number(store.get("lt-split", 0.5)) || 0.5));
+SPLIT.value = Math.min(SPLIT.max, Math.max(SPLIT.min, Number(store.get("lt-split", 0.55)) || 0.55));
 SPLIT.collapsed = store.get("lt-collapsed", "") === "1";
 applySplit(false);
 

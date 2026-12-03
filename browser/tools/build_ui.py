@@ -85,14 +85,17 @@ def build_html():
     s = sub(s, '<p class="muted" id="su-key-note">このパソコンの lecture-tracker フォルダの .env にだけ保存します(あなた以外は読めない権限)。画面には表示しません。</p>',
                '<p class="muted" id="su-key-note">このブラウザの中にだけ保存します(このパソコン・このブラウザ以外からは使えません)。画面には表示しません。'
                '<a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio</a> で無料で作れます。</p>', n)
-    # デモ(録音しない)と、授業で使う時の注意
-    s = sub(s, '    <div class="setup-state" id="su-state"', '''    <section class="demo-box" aria-labelledby="su-demo-title">
-      <h2 id="su-demo-title">まずはデモで試す</h2>
-      <p class="muted">録音はしません。架空の講義のスライドと書き起こしを流して、ページの追跡・要点・授業のまとめまでを1分ほどで見せます。モデルのダウンロードも不要です。</p>
+    # デモ(録音しない):カードの上に、控えめな1行で
+    s = sub(s, '    <div class="setup-card">', '''    <section class="demo-box" aria-labelledby="su-demo-title">
+      <div class="demo-text">
+        <h2 id="su-demo-title">まずはデモで試す</h2>
+        <p class="muted">録音はしません。架空の講義のスライドと書き起こしを流して、ページの追跡・要点・授業のまとめまでを1分ほどで見せます。モデルのダウンロードも不要です。</p>
+      </div>
       <button type="button" class="btn btn-primary" id="su-demo">デモを見る</button>
     </section>
 
-    <div class="setup-state" id="su-state"''', n)
+    <div class="setup-card">''', n)
+    # 授業で使う時の注意(確認のチェック)は、「授業を始める」の直前に
     s = sub(s, '      <p class="su-error" id="su-error" role="alert" hidden></p>', '''      <div class="consent">
         <p><strong>授業で使う時の注意</strong></p>
         <ul>
@@ -102,10 +105,10 @@ def build_html():
         <label class="check"><input type="checkbox" id="su-consent"><span>確認しました(次からは聞きません)</span></label>
       </div>
       <p class="su-error" id="su-error" role="alert" hidden></p>''', n)
-    # 文字起こしのモデル(ブラウザ版だけ):設定の一番上に入れる
+    # 文字起こしのモデル(ブラウザ版だけ):必須の手順の最初(①)
     s = sub(s, '    <form id="su-form" class="setup-form" autocomplete="off" novalidate>\n',
             '''    <form id="su-form" class="setup-form" autocomplete="off" novalidate>
-      <fieldset id="su-model-box">
+      <fieldset id="su-model-box" class="step">
         <legend>文字起こしのモデル<span class="muted legend-sub">このブラウザの中で動かします(音声は外へ送りません)</span></legend>
         <div class="row">
           <select id="su-model" aria-label="文字起こしのモデル"></select>
@@ -115,35 +118,34 @@ def build_html():
         <p class="muted" id="su-model-note"></p>
       </fieldset>
 ''', n)
-    # これまでのノート(このブラウザに保存されたもの)
-    s = sub(s, '''      <button type="submit" class="btn btn-primary big" id="su-go" disabled>授業を始める</button>
-    </form>''', '''      <button type="submit" class="btn btn-primary big" id="su-go" disabled>授業を始める</button>
-    </form>
+    # カードの下:これまでのノート・保存しているもの。いちばん下に「大学・支援部署の方へ」(開閉式)
+    s = sub(s, '    </div><!-- /setup-card -->', '''    </div><!-- /setup-card -->
 
     <section class="notes-box" aria-labelledby="su-notes-title">
       <h2 id="su-notes-title">これまでのノート<span class="muted legend-sub">新しい3つだけ残し、古いものは自動で削除します</span></h2>
       <div id="su-notes"><p class="muted">まだありません</p></div>
     </section>
 
-    <section class="notes-box" aria-labelledby="su-store-title">
-      <h2 id="su-store-title">このブラウザに保存しているもの</h2>
+    <details class="notes-box store-box">
+      <summary><h2 id="su-store-title">このブラウザに保存しているもの</h2></summary>
       <p class="muted" id="su-store-sum"></p>
       <div id="su-store-pdfs"></div>
-    </section>
+    </details>
 
-    <section class="notes-box org-box" aria-labelledby="su-org-title">
-      <h2 id="su-org-title">大学・支援部署の方へ</h2>
-      <p>講義を聞き取りにくい学生の、授業中の補助を目的としたツールです。音声は学外に送らず、インストールも不要です。
-        学内での試用・導入のご相談を受け付けています。</p>
-      <ul class="org-links">
-        <li><a href="https://github.com/Hatoiro/lecture-tracker/blob/main/docs/%E5%B0%8E%E5%85%A5%E3%82%AC%E3%82%A4%E3%83%89.md" target="_blank" rel="noopener">導入ガイド(データの流れ・AI要約の扱い・提供の形)</a></li>
-        <li><a href="https://hatoiro.github.io/" target="_blank" rel="noopener">開発者のサイト(お問い合わせ)</a></li>
-        <li><a href="https://github.com/Hatoiro/lecture-tracker" target="_blank" rel="noopener">ソースコード(GitHub)</a></li>
-      </ul>
-    </section>
-
-    <p class="muted foot">講義トラッカー(ブラウザ版)。資料・ノート・APIキーは、このブラウザの中にだけ保存されます。
-      AI要約をオンにした時だけ、スライドの文字と書き起こしの文字が Google(Gemini)に送られます。</p>''', n)
+    <footer class="setup-foot">
+      <details class="org-box">
+        <summary>大学・支援部署の方へ</summary>
+        <p>講義を聞き取りにくい学生の、授業中の補助を目的としたツールです。音声は学外に送らず、インストールも不要です。
+          学内での試用・導入のご相談を受け付けています。</p>
+        <ul class="org-links">
+          <li><a href="https://github.com/Hatoiro/lecture-tracker/blob/main/docs/%E5%B0%8E%E5%85%A5%E3%82%AC%E3%82%A4%E3%83%89.md" target="_blank" rel="noopener">導入ガイド(データの流れ・AI要約の扱い・提供の形)</a></li>
+          <li><a href="https://hatoiro.github.io/" target="_blank" rel="noopener">開発者のサイト(お問い合わせ)</a></li>
+          <li><a href="https://github.com/Hatoiro/lecture-tracker" target="_blank" rel="noopener">ソースコード(GitHub)</a></li>
+        </ul>
+      </details>
+      <p class="muted foot">講義トラッカー(ブラウザ版)。資料・ノート・APIキーは、このブラウザの中にだけ保存されます。
+        AI要約をオンにした時だけ、スライドの文字と書き起こしの文字が Google(Gemini)に送られます。</p>
+    </footer>''', n)
     # 授業中:いつでもノートを取り出せるボタン
     s = sub(s, '      <button type="button" class="btn btn-danger" id="btn-finish">授業を終える</button>',
                '      <button type="button" class="btn" id="btn-save-notes" title="いまのノートを .md でダウンロード">ノートを保存</button>\n'

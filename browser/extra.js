@@ -279,7 +279,8 @@ async function textImage(text) {
   return new Promise((r) => c.toBlob(r, "image/png"));
 }
 
-// ---- 授業中の「設定」:めったに変えないもの(マイク・区切りの長さ)と、始めた時の設定をここにまとめる ----
+// ---- 授業中の「設定」:めったに変えないもの(マイク)と、始めた時の設定をここにまとめる ----
+// (区切りの長さはヘッダーの中央、キー操作は下のステータスバーにある)
 // 授業中によく使う操作(一時停止・ページ修正・スライド外・区切る・終える)は、画面に出したままにする
 function initSettings(LT) {
   const btn = el("button", "btn", "設定");
@@ -305,10 +306,7 @@ function initSettings(LT) {
   const rec = sec("録音");
   const micRow = el("div", "drawer-row");
   micRow.append(el("span", "drawer-label", "マイク"), $("mic-select"));
-  const speed = document.querySelector(".header-actions .segmented");
-  const spRow = el("div", "drawer-row");
-  spRow.append(el("span", "drawer-label", "区切りの長さ"), speed);
-  rec.append(micRow, spRow, el("p", "muted", "区切りが短いほど早く反応し、長いほど判定が安定します。マイクは次の録音から切り替わります。"));
+  rec.append(micRow, el("p", "muted", "マイクは次の録音から切り替わります。"));
   $("mic-box").classList.add("moved");             // 部品は設定へ移した(箱は app.js が使うので残す)
 
   // 始めた時の設定(見るだけ)
@@ -316,9 +314,6 @@ function initSettings(LT) {
   const infoBox = el("dl", "drawer-dl");
   info.append(infoBox);
 
-  // キー操作の一覧も、ここへ(右の列をすっきりさせる)
-  const keys = document.querySelector(".keys");
-  if (keys) { const k = sec("キー操作"); keys.classList.remove("keys"); k.append(keys); }
 
   function renderInfo() {
     const s = LT.session;
