@@ -17,3 +17,21 @@
 .summary-text { white-space: pre-wrap; overflow-y: auto; flex: 1 1 auto; min-height: 120px; line-height: 1.7; font-size: 15px;
   padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
 .summary-actions { flex-wrap: wrap; gap: 8px; }
+
+/* 授業中の「設定」(右から出るパネル) */
+.drawer { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min(440px, 100vw); border: 0; border-left: 1px solid var(--line);
+  background: var(--panel); color: inherit; padding: 20px; overflow-y: auto; }
+.drawer::backdrop { background: rgba(0,0,0,.4); }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.drawer-head h2 { margin: 0; font-size: 18px; }
+.drawer-sec { border-top: 1px solid var(--line); padding: 14px 0; }
+.drawer-sec h3 { margin: 0 0 10px; font-size: 14px; }
+.drawer-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+.drawer-label { min-width: 6.5em; font-size: 14px; }
+.drawer-row select { flex: 1 1 200px; min-width: 0; }
+.drawer-dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; font-size: 14px; }
+.drawer-dl dt { color: var(--muted, #999); }
+.drawer-dl dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+#mic-box.moved { display: none !important; }
+.drawer-row select { height: 36px; padding: 0 8px; border-radius: var(--r-s); border: 1px solid var(--line-strong);
+  background: var(--bg); color: var(--text); font: 14px var(--font); }

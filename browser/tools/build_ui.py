@@ -60,6 +60,7 @@ def build_js():
     # マイクの一覧を、ブラウザ版の部品(extra.js)からも作り直せるようにする(マイクを許可した直後など)
     s = sub(s, "async function suSetMic(index) {", "window.LT_suMics = () => suMics();\nasync function suSetMic(index) {", n)
     s = sub(s, "function suFillPdfs(list, pick) {", "window.LT_suFillPdfs = (list) => suFillPdfs(list);\nfunction suFillPdfs(list, pick) {", n)
+    s = sub(s, '画面の「マイク」欄で、別のマイクにも切り替えられます', '右上の「設定」の「マイク」で、別のマイクにも切り替えられます', n)
     s = sub(s, '"APIキーが未設定です"', '"AI要約はオフです(設定画面でオンにできます)"', n)
     return s
 

@@ -176,6 +176,7 @@ export async function init(LT, problems) {
     if (r) downloadText(r[0], r[1]);
   };
   LT.finishedHooks.push(showSummary);
+  initSettings(LT);
   window.addEventListener("beforeunload", (e) => {
     if (LT.session && !LT.session.done) { e.preventDefault(); e.returnValue = ""; }
   });
@@ -248,4 +249,67 @@ async function textImage(text) {
     y += h;
   }
   return new Promise((r) => c.toBlob(r, "image/png"));
+}
+
+// ---- 授業中の「設定」:めったに変えないもの(マイク・区切りの長さ)と、始めた時の設定をここにまとめる ----
+// 授業中によく使う操作(一時停止・ページ修正・スライド外・区切る・終える)は、画面に出したままにする
+function initSettings(LT) {
+  const btn = el("button", "btn", "設定");
+  btn.type = "button";
+  btn.id = "btn-settings";
+  btn.setAttribute("aria-haspopup", "dialog");
+  $("btn-pause").before(btn);
+
+  const dlg = el("dialog", "drawer");
+  dlg.setAttribute("aria-labelledby", "drawer-title");
+  const head = el("div", "drawer-head");
+  const h = el("h2", null, "授業の設定");
+  h.id = "drawer-title";
+  const close = el("button", "btn btn-small", "閉じる");
+  close.type = "button";
+  close.onclick = () => dlg.close();
+  head.append(h, close);
+
+  const sec = (title) => { const s = el("section", "drawer-sec"); s.append(el("h3", null, title)); dlg.append(s); return s; };
+  dlg.append(head);
+
+  // 録音(授業の途中でも変えられる):もとの部品をそのまま移すので、動きは今までと同じ
+  const rec = sec("録音");
+  const micRow = el("div", "drawer-row");
+  micRow.append(el("span", "drawer-label", "マイク"), $("mic-select"));
+  const speed = document.querySelector(".header-actions .segmented");
+  const spRow = el("div", "drawer-row");
+  spRow.append(el("span", "drawer-label", "区切りの長さ"), speed);
+  rec.append(micRow, spRow, el("p", "muted", "区切りが短いほど早く反応し、長いほど判定が安定します。マイクは次の録音から切り替わります。"));
+  $("mic-box").classList.add("moved");             // 部品は設定へ移した(箱は app.js が使うので残す)
+
+  // 始めた時の設定(見るだけ)
+  const info = sec("この授業");
+  const infoBox = el("dl", "drawer-dl");
+  info.append(infoBox);
+
+  // キー操作の一覧も、ここへ(右の列をすっきりさせる)
+  const keys = document.querySelector(".keys");
+  if (keys) { const k = sec("キー操作"); keys.classList.remove("keys"); k.append(keys); }
+
+  function renderInfo() {
+    const s = LT.session;
+    infoBox.textContent = "";
+    if (!s) return;
+    const row = (k, v) => { infoBox.append(el("dt", null, k), el("dd", null, v)); };
+    const deck = s.deck;
+    const kind = { slides: "スライド", sections: "レジュメ(項目ごと)", none: "資料なし(話題ごとに区切る)" }[deck.mode] || deck.mode;
+    if (deck.fileNames.length > 1) {
+      row("資料", deck.files().map((f) => `${f.name}(${deck.label(f.start - 1)}〜${deck.label(f.end - 1)})`).join("\n"));
+    } else row("資料", deck.name || "なし");
+    row("資料の種類", kind);
+    row("文字起こし", LT.models ? LT.models.label : (LT.info.engine || "-"));
+    row("AI要約", s.ai ? "オン(Gemini。スライドと書き起こしの文字だけを送る)" : "オフ(外部には何も送らない)");
+    row("始めた時刻", `${s.started_at.getHours()}:${String(s.started_at.getMinutes()).padStart(2, "0")}`);
+    row("ノート", "このブラウザに自動で保存中(上の「ノートを保存」でも取り出せる)");
+  }
+
+  btn.onclick = () => { renderInfo(); dlg.showModal(); };
+  dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });   // 外側を押すと閉じる
+  document.body.append(dlg);
 }

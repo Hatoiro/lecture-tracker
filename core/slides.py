@@ -2,6 +2,7 @@
 
 import math
 import re
+import unicodedata
 from collections import Counter
 
 import config
@@ -28,7 +29,8 @@ def load_pdf_texts(pdf_path):
     doc = fitz.open(str(pdf_path))
     result = []
     for page in doc:
-        text = page.get_text().strip().replace("\n", " ")
+        # PDF の文字には、見た目は同じでも別の文字(「⼀」部首の一、全角英数字など)が混ざるので、ふつうの文字にそろえる
+        text = unicodedata.normalize("NFKC", page.get_text()).strip().replace("\n", " ")
         result.append(text if text else "(このページには文字がありません)")
     return result
 
@@ -51,7 +53,7 @@ def _pdf_lines(doc):
             if b.get("type"):
                 continue
             for ln in b["lines"]:
-                text = "".join(sp["text"] for sp in ln["spans"]).strip()
+                text = unicodedata.normalize("NFKC", "".join(sp["text"] for sp in ln["spans"])).strip()
                 if not text or PAGE_NO_RE.match(text):
                     continue
                 x0, y0, x1, y1 = ln["bbox"]

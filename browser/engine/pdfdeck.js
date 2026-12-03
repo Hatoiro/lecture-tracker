@@ -19,6 +19,8 @@ async function pageLines(page) {
   let cur = null;
   for (const it of tc.items) {
     if (typeof it.str !== "string") continue;
+    // PDF の文字には、見た目は同じでも別の文字(「⼀」部首の一、全角英数字など)が混ざるので、ふつうの文字にそろえる
+    it.str = it.str.normalize("NFKC");
     // 画面の座標(左上が原点)に直す
     const [x, y] = vp.convertToViewportPoint(it.transform[4], it.transform[5]);
     const size = Math.hypot(it.transform[2], it.transform[3]) || Math.hypot(it.transform[0], it.transform[1]) || 10;

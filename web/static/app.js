@@ -619,6 +619,7 @@ function onMessage(m) {
     }
     case "span":
       putSpan(m.span);
+      if (!S.first) { S.first = m.span; renderSub(); }    // 最初の発言で、ヘッダーの「開始待ち」を開始時刻にする
       if (S.micError) { S.micError = null; }
       if (m.status) applyStatus(m.status);
       renderFeed(1);
