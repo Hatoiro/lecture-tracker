@@ -814,6 +814,56 @@ SPLIT.value = Math.min(SPLIT.max, Math.max(SPLIT.min, Number(store.get("lt-split
 SPLIT.collapsed = store.get("lt-collapsed", "") === "1";
 applySplit(false);
 
+// ---- 右側の上下の境目:「要点・キーワード」と「ライブ書き起こし」の高さの配分。ドラッグ・矢印キーで変える ----
+// ダブルクリックで元の配分(上 40%)に戻す。次に開いた時も同じ配分にする
+const VSPLIT = { min: 0.15, max: 0.8, base: 0.4, value: 0.4 };
+const hdivider = $("hdivider");
+function applyVSplit(save) {
+  $("right").style.setProperty("--top", (VSPLIT.value * 100).toFixed(1) + "%");
+  const now = Math.round(VSPLIT.value * 100);
+  hdivider.setAttribute("aria-valuenow", String(now));
+  hdivider.setAttribute("aria-valuetext", `要点とキーワードの高さ ${now}%`);
+  if (save) store.set("lt-vsplit", VSPLIT.value);
+}
+function vsplitFromY(clientY) {
+  const side = $("side"), feed = $("feed-card");
+  const top = side.getBoundingClientRect().top, bottom = feed.getBoundingClientRect().bottom;
+  const f = (clientY - top) / Math.max(1, bottom - top);
+  VSPLIT.value = Math.min(VSPLIT.max, Math.max(VSPLIT.min, f));
+  applyVSplit(false);
+}
+hdivider.addEventListener("pointerdown", (e) => {
+  hdivider.setPointerCapture(e.pointerId);
+  hdivider.classList.add("dragging");
+  app.classList.add("vdragging");
+  e.preventDefault();
+});
+hdivider.addEventListener("pointermove", (e) => {
+  if (hdivider.hasPointerCapture(e.pointerId)) vsplitFromY(e.clientY);
+});
+const endVDrag = () => {
+  if (!hdivider.classList.contains("dragging")) return;
+  hdivider.classList.remove("dragging");
+  app.classList.remove("vdragging");
+  applyVSplit(true);
+};
+hdivider.addEventListener("pointerup", endVDrag);
+hdivider.addEventListener("pointercancel", endVDrag);
+hdivider.addEventListener("dblclick", () => { VSPLIT.value = VSPLIT.base; applyVSplit(true); });
+hdivider.addEventListener("keydown", (e) => {
+  const d = { ArrowUp: -0.05, ArrowDown: 0.05 }[e.key];
+  if (d) VSPLIT.value = Math.min(VSPLIT.max, Math.max(VSPLIT.min, VSPLIT.value + d));
+  else if (e.key === "Home") VSPLIT.value = VSPLIT.min;
+  else if (e.key === "End") VSPLIT.value = VSPLIT.max;
+  else if (e.key === "Enter" || e.key === " ") VSPLIT.value = VSPLIT.base;
+  else return;
+  e.preventDefault();
+  e.stopPropagation();
+  applyVSplit(true);
+});
+VSPLIT.value = Math.min(VSPLIT.max, Math.max(VSPLIT.min, Number(store.get("lt-vsplit", VSPLIT.base)) || VSPLIT.base));
+applyVSplit(false);
+
 let resizeTimer = null;
 window.addEventListener("resize", () => {
   fitLayer();

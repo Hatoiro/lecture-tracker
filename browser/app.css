@@ -153,7 +153,8 @@ a:focus-visible, .feed-group.link:focus-visible, .divider:focus-visible {
 .left { flex: 0 0 calc(var(--left, 55%) - 10px); min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px;
         overflow-y: auto; overflow-x: hidden; padding-right: 4px; }
 .left > * { flex: none; }
-.right { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding-left: 4px; }
+.right { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 0; padding-left: 4px; }
+.right > .banner { margin-bottom: 12px; }
 .divider {
   flex: none; width: 20px; position: relative; cursor: col-resize; touch-action: none;
   display: flex; justify-content: center; user-select: none; border-radius: 4px;
@@ -165,6 +166,17 @@ a:focus-visible, .feed-group.link:focus-visible, .divider:focus-visible {
 }
 .divider:hover .grip, .divider.dragging .grip, .divider:focus-visible .grip { background: var(--ink); }
 .app.dragging, .app.dragging * { cursor: col-resize !important; user-select: none; }
+/* 右側の上下の境目 */
+.hdivider {
+  flex: none; height: 16px; position: relative; cursor: row-resize; touch-action: none; user-select: none; border-radius: 4px;
+}
+.hdivider .grip {
+  position: absolute; left: 50%; top: 50%; margin: -2px 0 0 -20px; width: 40px; height: 4px; border-radius: 2px;
+  background: var(--line-strong); transition: background .15s;
+}
+.hdivider:hover .grip, .hdivider.dragging .grip, .hdivider:focus-visible .grip { background: var(--ink); }
+.hdivider:focus-visible { outline: 3px solid var(--focus); outline-offset: 0; }
+.app.vdragging, .app.vdragging * { cursor: row-resize !important; user-select: none; }
 .app[data-collapsed] .left { display: none; }
 .app[data-collapsed] .divider { margin-left: -10px; }
 
@@ -239,8 +251,8 @@ a:focus-visible, .feed-group.link:focus-visible, .divider:focus-visible {
 
 /* ---- 右:要点&キーワード(上 約40%)/ ライブ書き起こし(下 約60%) ---- */
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-m); min-width: 0; }
-.side.panel { flex: 0 1 40%; min-height: 160px; overflow-y: auto; display: flex; flex-direction: column; }
-.feed-card.panel { flex: 1 1 60%; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.side.panel { flex: 0 0 var(--top, 40%); min-height: 96px; overflow-y: auto; display: flex; flex-direction: column; }
+.feed-card.panel { flex: 1 1 0; min-height: 120px; display: flex; flex-direction: column; position: relative; }
 .card { min-width: 0; }
 .side .card { padding: 14px 18px; }
 .side .card + .card { border-top: 1px solid var(--line); }
@@ -385,6 +397,7 @@ kbd { font-family: var(--kbd); font-size: 11px; color: var(--text-2); background
   display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); grid-template-rows: auto minmax(0, 1fr); gap: 12px; padding-left: 0;
 }
 .app[data-deck="none"] .banner, .app[data-collapsed] .banner { grid-column: 1 / -1; }
+.app[data-deck="none"] .hdivider, .app[data-collapsed] .hdivider { display: none; }
 .app[data-deck="none"] .feed-card, .app[data-collapsed] .feed-card { grid-column: 1; grid-row: 2; }
 .app[data-deck="none"] .side, .app[data-collapsed] .side { grid-column: 2; grid-row: 2; }
 .app[data-deck="none"] .right:not(:has(.banner:not([hidden]))) , .app[data-collapsed] .right:not(:has(.banner:not([hidden]))) { grid-template-rows: minmax(0, 1fr); }
@@ -416,6 +429,7 @@ kbd { font-family: var(--kbd); font-size: 11px; color: var(--text-2); background
   .divider { display: none; }
   .app[data-collapsed] .left { display: flex; }
   .side.panel { flex: none; max-height: none; }
+  .hdivider { display: none; }
   .feed-card.panel { flex: none; }
   .feed { max-height: 460px; }
   .app[data-deck="none"] .right, .app[data-collapsed] .right { display: flex; flex-direction: column; }
