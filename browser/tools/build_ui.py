@@ -61,6 +61,10 @@ def build_js():
     s = sub(s, "async function suSetMic(index) {", "window.LT_suMics = () => suMics();\nasync function suSetMic(index) {", n)
     s = sub(s, "function suFillPdfs(list, pick) {", "window.LT_suFillPdfs = (list) => suFillPdfs(list);\nfunction suFillPdfs(list, pick) {", n)
     s = sub(s, '画面の「マイク」欄で、別のマイクにも切り替えられます', '右上の「設定」の「マイク」で、別のマイクにも切り替えられます', n)
+    s = sub(s, '''function suUpdateGo() {
+  $("su-go").disabled = !SU.ready;''', '''function suUpdateGo() {
+  // 「授業で使う時の注意」を確認するまで、始められない(確認の状態は extra.js が持つ)
+  $("su-go").disabled = !SU.ready || !(window.LT_consent && window.LT_consent());''', n)
     s = sub(s, '"APIキーが未設定です"', '"AI要約はオフです(設定画面でオンにできます)"', n)
     return s
 
@@ -81,6 +85,24 @@ def build_html():
     s = sub(s, '<p class="muted" id="su-key-note">このパソコンの lecture-tracker フォルダの .env にだけ保存します(あなた以外は読めない権限)。画面には表示しません。</p>',
                '<p class="muted" id="su-key-note">このブラウザの中にだけ保存します(このパソコン・このブラウザ以外からは使えません)。画面には表示しません。'
                '<a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio</a> で無料で作れます。</p>', n)
+    # デモ(録音しない)と、授業で使う時の注意
+    s = sub(s, '    <div class="setup-state" id="su-state"', '''    <section class="demo-box" aria-labelledby="su-demo-title">
+      <h2 id="su-demo-title">まずはデモで試す</h2>
+      <p class="muted">録音はしません。架空の講義のスライドと書き起こしを流して、ページの追跡・要点・授業のまとめまでを1分ほどで見せます。モデルのダウンロードも不要です。</p>
+      <button type="button" class="btn btn-primary" id="su-demo">デモを見る</button>
+    </section>
+
+    <div class="setup-state" id="su-state"''', n)
+    s = sub(s, '      <p class="su-error" id="su-error" role="alert" hidden></p>', '''      <div class="consent">
+        <p><strong>授業で使う時の注意</strong></p>
+        <ul>
+          <li>授業で使う時は、担当の先生に録音の許可を得てください。録音を禁止している授業では使えません。</li>
+          <li>このツールは、ノートテイクなど人による支援の代わりではなく、補助です。判定や文字起こしには誤りがあります。</li>
+          <li>音声は外へ送らず、このブラウザの中だけで処理します。</li>
+        </ul>
+        <label class="check"><input type="checkbox" id="su-consent"><span>確認しました(次からは聞きません)</span></label>
+      </div>
+      <p class="su-error" id="su-error" role="alert" hidden></p>''', n)
     # 文字起こしのモデル(ブラウザ版だけ):設定の一番上に入れる
     s = sub(s, '    <form id="su-form" class="setup-form" autocomplete="off" novalidate>\n',
             '''    <form id="su-form" class="setup-form" autocomplete="off" novalidate>
@@ -108,6 +130,17 @@ def build_html():
       <h2 id="su-store-title">このブラウザに保存しているもの</h2>
       <p class="muted" id="su-store-sum"></p>
       <div id="su-store-pdfs"></div>
+    </section>
+
+    <section class="notes-box org-box" aria-labelledby="su-org-title">
+      <h2 id="su-org-title">大学・支援部署の方へ</h2>
+      <p>講義を聞き取りにくい学生の、授業中の補助を目的としたツールです。音声は学外に送らず、インストールも不要です。
+        学内での試用・導入のご相談を受け付けています。</p>
+      <ul class="org-links">
+        <li><a href="https://github.com/Hatoiro/lecture-tracker/blob/main/docs/%E5%B0%8E%E5%85%A5%E3%82%AC%E3%82%A4%E3%83%89.md" target="_blank" rel="noopener">導入ガイド(データの流れ・AI要約の扱い・提供の形)</a></li>
+        <li><a href="https://hatoiro.github.io/" target="_blank" rel="noopener">開発者のサイト(お問い合わせ)</a></li>
+        <li><a href="https://github.com/Hatoiro/lecture-tracker" target="_blank" rel="noopener">ソースコード(GitHub)</a></li>
+      </ul>
     </section>
 
     <p class="muted foot">講義トラッカー(ブラウザ版)。資料・ノート・APIキーは、このブラウザの中にだけ保存されます。

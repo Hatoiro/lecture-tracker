@@ -127,10 +127,10 @@ export class Mic {
 
 // 模擬のマイク(テスト用):すぐに「話し声らしい音」を返す
 export class MockMic {
-  constructor() { this.name = "模擬マイク"; this.backlog = 0; }
+  constructor(delay = 150, name = "模擬マイク") { this.name = name; this.backlog = 0; this.delay = delay; }
   async open() { return this.name; }
   async take(seconds) {
-    await new Promise((r) => setTimeout(r, 150));
+    await new Promise((r) => setTimeout(r, this.delay));
     if (this.cancelled) { this.cancelled = false; return null; }
     const a = new Float32Array(Math.round(seconds * RATE));
     for (let i = 0; i < a.length; i++) a[i] = (Math.random() - 0.5) * 0.2;

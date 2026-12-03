@@ -23,6 +23,12 @@
       </div>
     </div>
 
+    <section class="demo-box" aria-labelledby="su-demo-title">
+      <h2 id="su-demo-title">まずはデモで試す</h2>
+      <p class="muted">録音はしません。架空の講義のスライドと書き起こしを流して、ページの追跡・要点・授業のまとめまでを1分ほどで見せます。モデルのダウンロードも不要です。</p>
+      <button type="button" class="btn btn-primary" id="su-demo">デモを見る</button>
+    </section>
+
     <div class="setup-state" id="su-state" role="status" aria-live="polite" data-state="loading">
       <span class="dot" aria-hidden="true"></span><span id="su-state-text">準備中…</span>
     </div>
@@ -97,6 +103,15 @@
       <label class="check muted" hidden><input type="checkbox" id="su-wav"><span>授業の録音も保存する(.wav・1時間で約115MB)</span></label>
       <p class="muted" id="su-engine">音声は、このブラウザの中だけで文字にします(外へは送りません)。</p>
 
+      <div class="consent">
+        <p><strong>授業で使う時の注意</strong></p>
+        <ul>
+          <li>授業で使う時は、担当の先生に録音の許可を得てください。録音を禁止している授業では使えません。</li>
+          <li>このツールは、ノートテイクなど人による支援の代わりではなく、補助です。判定や文字起こしには誤りがあります。</li>
+          <li>音声は外へ送らず、このブラウザの中だけで処理します。</li>
+        </ul>
+        <label class="check"><input type="checkbox" id="su-consent"><span>確認しました(次からは聞きません)</span></label>
+      </div>
       <p class="su-error" id="su-error" role="alert" hidden></p>
       <button type="submit" class="btn btn-primary big" id="su-go" disabled>授業を始める</button>
     </form>
@@ -110,6 +125,17 @@
       <h2 id="su-store-title">このブラウザに保存しているもの</h2>
       <p class="muted" id="su-store-sum"></p>
       <div id="su-store-pdfs"></div>
+    </section>
+
+    <section class="notes-box org-box" aria-labelledby="su-org-title">
+      <h2 id="su-org-title">大学・支援部署の方へ</h2>
+      <p>講義を聞き取りにくい学生の、授業中の補助を目的としたツールです。音声は学外に送らず、インストールも不要です。
+        学内での試用・導入のご相談を受け付けています。</p>
+      <ul class="org-links">
+        <li><a href="https://github.com/Hatoiro/lecture-tracker/blob/main/docs/%E5%B0%8E%E5%85%A5%E3%82%AC%E3%82%A4%E3%83%89.md" target="_blank" rel="noopener">導入ガイド(データの流れ・AI要約の扱い・提供の形)</a></li>
+        <li><a href="https://hatoiro.github.io/" target="_blank" rel="noopener">開発者のサイト(お問い合わせ)</a></li>
+        <li><a href="https://github.com/Hatoiro/lecture-tracker" target="_blank" rel="noopener">ソースコード(GitHub)</a></li>
+      </ul>
     </section>
 
     <p class="muted foot">講義トラッカー(ブラウザ版)。資料・ノート・APIキーは、このブラウザの中にだけ保存されます。

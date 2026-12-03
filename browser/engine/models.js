@@ -70,7 +70,20 @@ export class Models {
 }
 
 // ---- 模擬(画面の確認・自動テスト用。URL に ?mock=1 を付けた時だけ使う)----
-function hashVec(t) {
+// デモ用の軽いベクトル:2文字の組を 512 の箱に数える(モデルを使わずに、言葉の重なりで似ている度合いを測る)
+export function demoVec(t) {
+  const DIM = 512, v = new Float64Array(DIM);
+  const cs = [...t.replace(/[\s、。,.!?！？・「」()（）]/gu, "")];
+  for (let i = 0; i < cs.length - 1; i++) {
+    let h = 2166136261;
+    for (const c of cs[i] + cs[i + 1]) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); }
+    v[(h >>> 0) % DIM] += 1;
+  }
+  const n = Math.hypot(...v);
+  return Array.from(v, (x) => (n ? x / n : 0));
+}
+
+export function hashVec(t) {
   const v = new Array(64).fill(0), cs = [...t];
   for (let i = 0; i < cs.length - 1; i++) v[(cs[i].codePointAt(0) * 31 + cs[i + 1].codePointAt(0) * 7) % 64] += 1;
   const n = Math.sqrt(v.reduce((a, b) => a + b * b, 0));

@@ -893,7 +893,8 @@ function suError(msg) {
 }
 
 function suUpdateGo() {
-  $("su-go").disabled = !SU.ready;
+  // 「授業で使う時の注意」を確認するまで、始められない(確認の状態は extra.js が持つ)
+  $("su-go").disabled = !SU.ready || !(window.LT_consent && window.LT_consent());
 }
 
 function suRenderStatus(st) {

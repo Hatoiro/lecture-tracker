@@ -3,7 +3,7 @@
 import { geminiCaller } from "./ai.js";
 import { config } from "./config.js";
 import { Mic, MockMic, askPermission, listMics } from "./mic.js";
-import { ASR_MODELS, Models, MockModels, hasWebGPU, isCached } from "./models.js";
+import { ASR_MODELS, Models, MockModels, hasWebGPU, demoVec, isCached } from "./models.js";
 import { PdfView, readPdf } from "./pdfdeck.js";
 import { summaryText } from "./notes.js";
 import { eventJson, groupJson, stateJson, statusJson } from "./serialize.js";
@@ -340,6 +340,43 @@ class Backend {
     return ["ok", null];
   }
 
+  // ---------------- デモ(録音しない)----------------
+  // 架空の講義のスライドと書き起こしを流して、動きを見せる。文字起こしのモデルは使わない(ダウンロード不要)
+  async startDemo() {
+    if (this.session || this.state === "starting") return ["busy", "すでに始まっています"];
+    const before = this.state;
+    this.state = "starting"; this.message = "デモを準備しています…"; this._changed();
+    try {
+      const base = new URL("../demo/", import.meta.url);
+      const [data, script] = await Promise.all([
+        fetch(new URL("sample.pdf", base)).then((r) => r.arrayBuffer()),
+        fetch(new URL("script.json", base)).then((r) => r.json()),
+      ]);
+      const pdf = await readPdf("デモ:需要と供給(架空の講義).pdf", data);
+      const real = this.models && this.models.ready ? this.models : null;   // モデルの準備ができていれば、判定には本物を使う
+      let i = 0;
+      this.realModels = this.models;
+      this.models = {
+        label: "デモ(用意した書き起こしを流しています)", ready: true, dispose() {},
+        encode: (t) => (real ? real.encode(t) : Promise.resolve(demoVec(t))),
+        encodeMany: (ts) => (real ? real.encodeMany(ts) : Promise.resolve(ts.map(demoVec))),
+        transcribe: async () => {
+          const t = script[i++] || "";
+          if (i === script.length) setTimeout(() => { if (this.session && !this.session.shutting_down) this.finish(); }, 4000);
+          return t;
+        },
+      };
+      this.mic = new MockMic(3000, "デモ(録音していません)");
+      this.demo = true;
+      await this._build([pdf], "slides", 0, config.CHUNK_SECONDS, false, this.mic.name);
+      return ["ok", null];
+    } catch (e) {
+      this.state = before; this.message = `デモを始められませんでした:${e.message}`;
+      this._changed();
+      return ["invalid", e.message];
+    }
+  }
+
   async _build(pdfs, mode, start, seconds, useAi, micName) {
     const deck = pdfs.length ? SlideDeck.fromPdfs(pdfs, mode) : SlideDeck.empty();
     if (pdfs.length && start != null) start = deck.unitOfPage(start);
@@ -352,9 +389,8 @@ class Backend {
     this.views = pdfs.map((p) => new PdfView(p));
     this.info = { mode: "live", notes: null, notes_name: notesName, source: null, can_mic: true, auto_exit: false,
                   mic: micName, engine: this.models.label };
-    askPersist();
-    pruneNotes();
-    s.onNotes = (md, final) => {
+    if (!this.demo) { askPersist(); pruneNotes(); }
+    s.onNotes = this.demo ? null : (md, final) => {
       db.put("notes", { id: notesName, name: notesName, md, updated: Date.now(), final: !!final }).catch(() => {});
     };
     s.subscribe((event, data) => this._publish(event, data));
@@ -427,17 +463,20 @@ class Backend {
     const s = this.session;
     if (s.shutting_down) return "same";
     this.mic.cancel();
-    this.info.notes = "このブラウザの中(設定画面の「これまでのノート」から、書き起こしを含む全文を取り出せます)";
+    this.info.notes = this.demo ? "デモなので保存していません" : "このブラウザの中(設定画面の「これまでのノート」から、書き起こしを含む全文を取り出せます)";
     (async () => {
       s.onNotes = null;
       await s.finish();
       const md = await s.notesText(true);
-      await db.put("notes", { id: s.notesName, name: s.notesName, md, updated: Date.now(), final: true }).catch(() => {});
-      await pruneNotes(s.notesName);
+      if (!this.demo) {                       // デモのノートは残さない
+        await db.put("notes", { id: s.notesName, name: s.notesName, md, updated: Date.now(), final: true }).catch(() => {});
+        await pruneNotes(s.notesName);
+      }
       // 自動でダウンロードはしない。要点だけのまとめを画面に出し、保存の仕方を選んでもらう
       const text = await summaryText(s);
       // 授業が終わったら、すぐにモデルを片付けてメモリを返す(タブを開いたままでも軽くなる)
-      if (this.models) this.models.dispose();
+      if (this.models && this.models.dispose) this.models.dispose();
+      if (this.realModels && this.realModels.dispose) this.realModels.dispose();
       if (this._releaseLock) { this._releaseLock(); this._releaseLock = null; }
       this.holding = false;
       for (const fn of this.finishedHooks) { try { fn(text, s.notesName.replace(/^notes_/, "まとめ_").replace(/\.md$/, "")); } catch (e) { console.warn(e); } }
@@ -474,6 +513,10 @@ class Backend {
     }
     if (p === "/api/setup/key") {
       try { this.saveKey(body.key); return json({ result: "ok" }); } catch (e) { return json({ error: e.message }, 400); }
+    }
+    if (p === "/api/setup/demo") {
+      const [result, error] = await this.startDemo();
+      return json({ result, error }, result === "ok" ? 200 : 400);
     }
     if (p === "/api/setup/start") {
       if (this.session) return json({ result: "busy", error: "すでに始まっています" }, 409);

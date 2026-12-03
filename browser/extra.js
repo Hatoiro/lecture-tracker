@@ -176,10 +176,36 @@ export async function init(LT, problems) {
     if (r) downloadText(r[0], r[1]);
   };
   LT.finishedHooks.push(showSummary);
+
+  // ---- 授業で使う時の注意(確認は1回だけ。このブラウザに覚える)----
+  const consent = $("su-consent");
+  const ok = (() => { try { return localStorage.getItem("lt-consent") === "1"; } catch (e) { return false; } })();
+  consent.checked = ok;
+  if (ok) consent.closest(".consent").classList.add("done");
+  window.LT_consent = () => consent.checked;
+  consent.onchange = () => {
+    try { localStorage.setItem("lt-consent", consent.checked ? "1" : "0"); } catch (e) { /* 覚えられなくても動く */ }
+    $("su-go").disabled = !(LT.state === "ready") || !consent.checked;
+  };
+  $("su-go").disabled = !(LT.state === "ready") || !consent.checked;
+
+  // ---- デモ ----
+  $("su-demo").onclick = async () => {
+    $("su-demo").disabled = true;
+    const r = await fetch("/api/setup/demo", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const j = await r.json();
+    if (j.result !== "ok") { $("su-demo").disabled = false; alertBox(j.error || "デモを始められませんでした"); }
+  };
   initSettings(LT);
   window.addEventListener("beforeunload", (e) => {
     if (LT.session && !LT.session.done) { e.preventDefault(); e.returnValue = ""; }
   });
+}
+
+function alertBox(text) {
+  const p = $("su-error");
+  p.textContent = text;
+  p.hidden = false;
 }
 
 // ---- 授業の終わり:要点だけのまとめを出し、保存の仕方を選んでもらう ----
@@ -190,7 +216,9 @@ function showSummary(text, name) {
   h.id = "sumd-title";
   const box = el("div", "summary-text", text);
   box.tabIndex = 0;
-  const note = el("p", "muted", "書き起こしを含む全文のノートは、設定画面の「これまでのノート」にあります。");
+  const note = el("p", "muted", window.LT && window.LT.demo
+    ? "デモはここまでです。実際に使う時は、ページを再読み込みして、設定画面から始めてください。"
+    : "書き起こしを含む全文のノートは、設定画面の「これまでのノート」にあります。");
   const row = el("div", "row summary-actions");
   const bTxt = el("button", "btn btn-primary", "テキストで保存(.txt)");
   const bImg = el("button", "btn", "画像で保存(スクショ)");
