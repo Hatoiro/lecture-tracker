@@ -70,3 +70,7 @@
 .drawer-dl dt { color: var(--muted); }
 .drawer-dl dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 #mic-box.moved { display: none !important; }
+
+/* 詳細設定の見出しの横:AI要約のオン・オフ */
+.adv-state { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--muted); padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); }
+.adv-state.on { color: var(--text); border-color: var(--line-strong); background: var(--tint); }

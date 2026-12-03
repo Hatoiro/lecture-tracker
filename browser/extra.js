@@ -106,6 +106,16 @@ export async function init(LT, problems) {
   });
   renderKey();
 
+  // 「詳細設定」を閉じたままでも、AI要約のオン・オフが分かるように、見出しの横に出す
+  const aiState = el("span", "adv-state");
+  $("su-advanced").querySelector("summary").append(aiState);
+  const renderAiState = () => { aiState.textContent = $("su-ai").checked ? "AI要約:オン" : "AI要約:オフ"; aiState.classList.toggle("on", $("su-ai").checked); };
+  $("su-ai").addEventListener("change", renderAiState);
+  $("su-key-save").addEventListener("click", () => setTimeout(renderAiState, 300));
+  keyDel.addEventListener("click", () => setTimeout(renderAiState, 300));
+  // app.js は前回の状態を、知らせずにチェック欄へ入れるので、設定画面の間は定期的に合わせる
+  const aiTimer = setInterval(() => { if (LT.session) clearInterval(aiTimer); else renderAiState(); }, 800);
+
   // ---- これまでのノート ----
   async function renderNotes() {
     const box = $("su-notes");

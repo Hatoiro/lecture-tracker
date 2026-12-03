@@ -299,11 +299,12 @@ class Backend {
     ls.set("lt-ai", "1");                 // キーを保存した時は、AI要約をオンにする(画面もオンになる)
   }
 
-  // 「AI要約」のチェック:キーが保存されていれば、前回の選択を引き継ぐ(初めてなら標準はオフ)
+  // 「AI要約」のチェック:キーが保存されていれば、前回の選択を引き継ぐ
+  // (キーを保存した=AI要約を使うつもり、なので、まだ選んだ記録がなければオン)
   aiDefault() {
     if (!this.key || !config.AI_SUMMARY) return false;
     const last = ls.get("lt-ai");
-    return last == null ? config.AI_DEFAULT : last === "1";
+    return last == null ? true : last === "1";
   }
 
   status() {
@@ -340,6 +341,7 @@ class Backend {
       return ["invalid", `マイクを開けませんでした:${e.message}\n` + MIC_HELP.map((h, i) => `${i + 1}. ${h}`).join("\n")];
     }
     this.state = "starting"; this.message = "授業の準備をしています…"; this._changed();
+    if (this.key) ls.set("lt-ai", opts.ai ? "1" : "0");     // 次に開いた時も、同じ選択にする
     this._build(pdfs, mode, start, seconds, !!opts.ai, micName).catch((e) => {
       this.state = "ready"; this.message = `授業を始められませんでした:${e.message}`;
       this.mic.close();
