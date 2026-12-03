@@ -3,7 +3,7 @@
 import { geminiCaller } from "./ai.js";
 import { config } from "./config.js";
 import { Mic, MockMic, askPermission, listMics } from "./mic.js";
-import { ASR_MODELS, Models, MockModels, hasWebGPU, demoVec, isCached } from "./models.js";
+import { ASR_MODELS, Models, MockModels, hasWebGPU, demoVec, isCached, pruneOldModels } from "./models.js";
 import { PdfView, disposePdf, readPdf } from "./pdfdeck.js";
 import { summaryText } from "./notes.js";
 import { eventJson, groupJson, stateJson, statusJson } from "./serialize.js";
@@ -94,6 +94,7 @@ class Backend {
 
   async autoload() {                 // 前回ダウンロードしたモデルが残っていれば、開いた時にすぐ準備する
     await this.env();
+    if (!MOCK_MODELS) await pruneOldModels();   // 古い版のモデルが残っていれば消す
     const key = this.defaultModel();
     if (!(MOCK_MODELS || await isCached(ASR_MODELS[key].id, ASR_MODELS[key].rev))) return;
     if (!(await this._lock(false))) return;      // 別のタブで使っている時は、自動では読み込まない

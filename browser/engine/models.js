@@ -21,6 +21,24 @@ export async function isCached(modelId, rev) {
   } catch (e) { return false; }
 }
 
+// 以前の版で、版(リビジョン)を固定せずに保存したモデルなど、いまは使わない古いファイルを消す(同じモデルが二重に場所を取らないように)
+// 消すのはこのアプリのモデル(上の一覧にあるもの)の、固定した版以外だけ
+export async function pruneOldModels() {
+  try {
+    const keep = new Map(Object.values(ASR_MODELS).map((m) => [m.id, m.rev]));
+    keep.set(EMBED_MODEL, EMBED_REV);
+    const c = await caches.open("transformers-cache");
+    let n = 0;
+    for (const r of await c.keys()) {
+      for (const [id, rev] of keep) {
+        const m = r.url.match(new RegExp(`/${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/resolve/([^/]+)/`));
+        if (m && m[1] !== rev) { await c.delete(r); n++; }
+      }
+    }
+    return n;
+  } catch (e) { return 0; }
+}
+
 export class Models {
   constructor() {
     this.worker = null; this.seq = 0; this.waiting = new Map(); this.onProgress = null;
