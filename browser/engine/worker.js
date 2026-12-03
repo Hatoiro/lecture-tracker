@@ -20,7 +20,11 @@ async function hasF16() {
 
 async function load({ asrModel, asrRev, device, embedModel, embedRev }) {
   const progress = (what) => (p) => post({ type: "progress", what, ...p });
+  // 版(コミット)を固定して読み込む。この版の transformers.js は revision の指定を使わないため、
+  // ダウンロード先の URL の型(remotePathTemplate)に、版を直接書き込む(読み込みは1つずつ順番なので混ざらない)
+  const pin = (rev) => { env.remotePathTemplate = `{model}/resolve/${rev}/`; };
   if (!emb) {
+    pin(embedRev);
     try {
       emb = await pipeline("feature-extraction", embedModel, { device: "wasm", dtype: "q8", revision: embedRev, progress_callback: progress("embed") });
     } catch (e) {
@@ -37,6 +41,7 @@ async function load({ asrModel, asrRev, device, embedModel, embedRev }) {
       : [{ encoder_model: "q8", decoder_model_merged: "q8" }, { encoder_model: "fp32", decoder_model_merged: "q8" }];
     let lastErr = null;
     asr = null;
+    pin(asrRev);
     for (const dtype of cands) {
       try {
         asr = await pipeline("automatic-speech-recognition", asrModel, { device, dtype, revision: asrRev, progress_callback: progress("asr") });
