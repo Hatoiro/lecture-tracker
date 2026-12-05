@@ -66,6 +66,19 @@ def build_js():
   // 「授業で使う時の注意」を確認するまで、始められない(確認の状態は extra.js が持つ)
   $("su-go").disabled = !SU.ready || !(window.LT_consent && window.LT_consent());''', n)
     s = sub(s, '"APIキーが未設定です"', '"AI要約はオフです(設定画面でオンにできます)"', n)
+    # 留学生向け拡張(browser/intl/)の差し込み口。翻訳がオンの時だけ window.LTX があり、オフなら何も起きない
+    s = sub(s, '''      line.append(meta, el("div", "line-text", sp.text));
+      feed.append(line);''', '''      line.append(meta, el("div", "line-text", sp.text));
+      if (window.LTX) window.LTX.line(line, sp);
+      feed.append(line);''', n)
+    s = sub(s, '''    chips.append(el("span", "chip" + (t.spoken ? " on" : ""), t.term));''',
+               '''    const chip = el("span", "chip" + (t.spoken ? " on" : ""), t.term);
+    chips.append(chip);
+    if (window.LTX) window.LTX.chip(chip, t);''', n)
+    s = sub(s, '''                               width: (x1 - x0) * 100 + "%", height: (y1 - y0) * 100 + "%" });
+      layer.append(r);''', '''                               width: (x1 - x0) * 100 + "%", height: (y1 - y0) * 100 + "%" });
+      layer.append(r);
+      if (window.LTX) window.LTX.mark(r, t);''', n)
     return s
 
 
