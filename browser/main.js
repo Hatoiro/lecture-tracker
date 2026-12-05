@@ -16,3 +16,9 @@ if (!window.indexedDB) problems.push("このブラウザでは、資料やノー
 await import("./app.js");
 const extra = await import("./extra.js");
 extra.init(backend, problems);
+
+// 留学生向け拡張(翻訳・対訳用語集)。設定画面に欄を足すだけで、翻訳が「オフ」なら授業中は何もしない
+try {
+  const intl = await import("./intl/settings.js");
+  await intl.init(backend);
+} catch (e) { console.warn("留学生向け拡張を読み込めませんでした(講義トラッカーはそのまま使えます)", e); }

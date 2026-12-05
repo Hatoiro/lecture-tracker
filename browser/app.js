@@ -290,13 +290,16 @@ function renderTerms() {
   }
   let on = 0;
   d.terms.forEach((t) => {
-    chips.append(el("span", "chip" + (t.spoken ? " on" : ""), t.term));
+    const chip = el("span", "chip" + (t.spoken ? " on" : ""), t.term);
+    chips.append(chip);
+    if (window.LTX) window.LTX.chip(chip, t);
     if (t.spoken) on++;
     t.rects.forEach(([x0, y0, x1, y1]) => {
       const r = el("span");
       Object.assign(r.style, { left: x0 * 100 + "%", top: y0 * 100 + "%",
                                width: (x1 - x0) * 100 + "%", height: (y1 - y0) * 100 + "%" });
       layer.append(r);
+      if (window.LTX) window.LTX.mark(r, t);
     });
   });
   $("kw-count").textContent = `話に出た ${on} / ${d.terms.length}`;
@@ -580,6 +583,7 @@ function renderFeed(fresh, keepScroll) {   // keepScroll:下に足すだけな�
       else if (sp.off) meta.append(el("span", null, "スライドと関係の薄い話"));
       if (sp.fixes.length) meta.append(el("span", null, "用語補正:" + sp.fixes.map((f) => `${f[0]}→${f[1]}`).join("、")));
       line.append(meta, el("div", "line-text", sp.text));
+      if (window.LTX) window.LTX.line(line, sp);
       feed.append(line);
     }
   }

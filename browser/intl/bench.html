@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>翻訳の比べ方(M0)― 講義トラッカー 留学生向け</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://generativelanguage.googleapis.com; img-src 'self' blob: data:; style-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../app.css">
+<link rel="stylesheet" href="intl.css">
+</head>
+<body class="bench">
+<main class="bench-wrap">
+  <h1>翻訳の比べ方(M0)</h1>
+  <p class="muted">講義の書き起こしを、ブラウザ内蔵の翻訳と軽量モデルで訳し、<strong>速さ・用語の訳のそろい方・訳の中身</strong>を比べます。
+    音声は使いません。内蔵の翻訳と軽量モデルは、このパソコンの中で訳します(Gemini は、チェックした時だけ文字を送ります)。</p>
+
+  <section class="setup-card bench-card">
+    <h2>1. 書き起こし</h2>
+    <div class="row">
+      <select id="b-source" aria-label="書き起こしの出どころ"></select>
+      <input type="file" id="b-file" accept=".md,.txt,text/markdown,text/plain" hidden>
+      <button type="button" class="btn" id="b-file-btn">ノート(.md)を選ぶ…</button>
+    </div>
+    <p class="muted" id="b-source-note"></p>
+    <label class="b-inline">比べる発言の数 <input type="number" id="b-n" min="3" max="200" value="20"></label>
+
+    <h2>2. 比べるもの</h2>
+    <label class="check"><input type="checkbox" id="b-builtin" checked><span>ブラウザ内蔵の翻訳 <span class="muted" id="b-builtin-st"></span></span></label>
+    <label class="check"><input type="checkbox" id="b-opus" checked><span>軽量モデル(OPUS-MT・初回だけ約110MBダウンロード) <span class="muted" id="b-opus-st"></span></span></label>
+    <label class="check"><input type="checkbox" id="b-gemini"><span>外部:Gemini(このブラウザに保存した自分のキー。書き起こしの文字が Google に送られます) <span class="muted" id="b-gemini-st"></span></span></label>
+    <label class="check"><input type="checkbox" id="b-sub" checked><span>用語の置き換え方式も試す(「置き換えあり」と「なし」を両方訳す)</span></label>
+
+    <div class="row"><button type="button" class="btn btn-primary" id="b-go">準備して比べる</button>
+      <button type="button" class="btn" id="b-dl" disabled>結果を保存(JSON)</button></div>
+    <div class="bar" id="b-bar" hidden><span id="b-bar-fill"></span></div>
+    <p class="muted" id="b-status" role="status" aria-live="polite"></p>
+  </section>
+
+  <section id="b-summary" class="bench-card setup-card" hidden>
+    <h2>まとめ</h2>
+    <div id="b-summary-body"></div>
+  </section>
+
+  <section id="b-results" class="bench-card setup-card" hidden>
+    <h2>発言ごと</h2>
+    <div id="b-table"></div>
+  </section>
+</main>
+<script type="module" src="bench.js"></script>
+</body>
+</html>

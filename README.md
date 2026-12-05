@@ -74,3 +74,13 @@
 - 構成:`core/`(判定・文字起こし・要約などの部品)、`web/`(画面とサーバー)、`app.py`(Web版)、`cli.py`(ターミナル版)、`replay.py`(過去の授業を流して試す)
 - ブラウザの画面を使わず、コマンドで始める:`python app.py slides.pdf --start 12` / 複数の資料:`python app.py a.pdf b.pdf` / 資料なし:`python app.py --no-slides`
 - ブラウザ版の設計: [docs/ブラウザ版の設計メモ.md](docs/ブラウザ版の設計メモ.md)。画面は `python browser/tools/build_ui.py` で web/ から作り直せる
+
+## 留学生向け拡張(β・試験中)
+
+ブラウザ版に、日本語の講義を受ける留学生向けの任意機能を加えました(既定はオフ。オフの時は、いままでとまったく同じに動きます)。
+
+- 設定画面の「留学生向け:翻訳」で選ぶ:用語集だけ/標準(ブラウザ内蔵の翻訳。このパソコンの中で訳す)/軽量モデル/外部(Gemini・自分のキー)
+- 授業中:書き起こしの下に英訳、専門用語に英訳(スライド上・キーワード・書き起こし)、T キーで「両方/日本語/English」。授業後に対訳ノート(.md)
+- 留学生向けの入口:https://hatoiro.github.io/lecture-tracker/?for=intl (翻訳が「標準」の状態で開き、英語の案内が出る)
+- 翻訳の比べ方:https://hatoiro.github.io/lecture-tracker/intl/bench.html
+- 設計と実測の記録:[docs/留学生向け拡張の設計書.md](docs/留学生向け拡張の設計書.md)
