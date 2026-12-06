@@ -2,6 +2,7 @@
 import { readPdf } from "../engine/pdfdeck.js";
 import { SlideDeck } from "../engine/slides.js";
 import * as notesDb from "../engine/store.js";
+import { LANGS, OPUS_LANGS } from "./config.js";
 import { BuiltinEngine, GeminiEngine, OpusEngine, translateSpan } from "./engines.js";
 import { findTerms, glossaryCandidates, isGlossaryTerm, parseNotesMd } from "./extract.js";
 
@@ -74,11 +75,16 @@ $("b-file").onchange = async () => {
 };
 
 async function engineStatus() {
-  const b = await new BuiltinEngine().status();
+  const lang = $("b-lang").value;
+  const b = await BuiltinEngine.statusFor(lang);
+  $("b-builtin").disabled = false;
   $("b-builtin-st").textContent = { available: "(使えます)", downloadable: "(初回だけ言語のデータをダウンロード)", downloading: "(ダウンロード中)",
                                     unavailable: "(この環境では使えません)", unsupported: "(このブラウザにはありません。Chrome 138 以降・Edge 148 以降)" }[b] || b;
   if (b === "unavailable" || b === "unsupported") { $("b-builtin").checked = false; $("b-builtin").disabled = true; }
-  $("b-opus-st").textContent = (await new OpusEngine().status()) === "available" ? "(ダウンロード済み)" : "";
+  const opusOk = OPUS_LANGS.includes(lang);
+  $("b-opus").disabled = !opusOk;
+  if (!opusOk) $("b-opus").checked = false;
+  $("b-opus-st").textContent = !opusOk ? "(英語だけ)" : (await new OpusEngine().status()) === "available" ? "(ダウンロード済み)" : "";
   const hasKey = !!geminiKey();
   $("b-gemini-st").textContent = hasKey ? "" : "(キーが保存されていません。講義トラッカーの設定画面で保存すると使えます)";
   $("b-gemini").disabled = !hasKey;
@@ -92,9 +98,10 @@ const sec = (ms) => (ms == null ? "—" : (ms / 1000).toFixed(2) + "秒");
 $("b-go").onclick = async () => {
   const want = [];
   // 内蔵の翻訳のダウンロードは「ボタンを押した流れ」の中で始める必要があるので、最初に呼ぶ
-  if ($("b-builtin").checked) { const e = new BuiltinEngine(); want.push({ name: "内蔵の翻訳", engine: e, prep: e.prepare((p) => { bar(p); status(`内蔵の翻訳を準備中…${Math.round(p * 100)}%`); }) }); }
+  const lang = $("b-lang").value;
+  if ($("b-builtin").checked) { const e = new BuiltinEngine(lang); want.push({ name: "内蔵の翻訳", engine: e, prep: e.prepare((p) => { bar(p); status(`内蔵の翻訳を準備中…${Math.round(p * 100)}%`); }) }); }
   if ($("b-opus").checked) want.push({ name: "軽量モデル", engine: new OpusEngine() });
-  if ($("b-gemini").checked) want.push({ name: "Gemini", engine: new GeminiEngine(geminiKey) });
+  if ($("b-gemini").checked) want.push({ name: "Gemini", engine: new GeminiEngine(geminiKey, lang) });
   if (!want.length) { status("比べるものを1つ以上選んでください"); return; }
   $("b-go").disabled = true; $("b-dl").disabled = true;
   const useSub = $("b-sub").checked;
@@ -104,7 +111,7 @@ $("b-go").onclick = async () => {
     const spans = src.spans.slice(0, n);
     const env = { ua: navigator.userAgent, cores: navigator.hardwareConcurrency || null, memoryGB: navigator.deviceMemory || null,
                   webgpu: !!navigator.gpu, date: new Date().toISOString() };
-    const result = { source: src.name, env, spans: spans.map((s) => ({ ...s, hits: [] })), engines: [] };
+    const result = { source: src.name, lang, env, spans: spans.map((s) => ({ ...s, hits: [] })), engines: [] };
 
     for (const w of want) {
       const r = { name: w.name, id: w.engine.id, prepareMs: null, glossary: {}, rows: [], error: null };
@@ -188,7 +195,7 @@ function render(res) {
   }
   box.append(t);
   box.append(el("p", "muted", `目標:1発言の時間は3秒以内(遅い1割でも6秒以内)。用語の訳がそろった割合は、置き換えありで9割以上。`
-    + `環境:${res.env.cores || "?"}コア・メモリ ${res.env.memoryGB || "?"}GB・WebGPU ${res.env.webgpu ? "あり" : "なし"}。`
+    + `訳す言語:${res.lang}。環境:${res.env.cores || "?"}コア・メモリ ${res.env.memoryGB || "?"}GB・WebGPU ${res.env.webgpu ? "あり" : "なし"}。`
     + `※ 授業中は文字起こしも同時に動くので、実際はこれより遅くなります(授業中の時間は、講義トラッカー本体が記録します)。`));
   $("b-summary").hidden = false;
 
@@ -225,5 +232,7 @@ $("b-dl").onclick = () => {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 };
 
+for (const [code, native, ja] of LANGS) $("b-lang").append(new Option(`${native}(${ja})`, code));
+$("b-lang").onchange = () => { $("b-builtin").checked = true; engineStatus(); };
 fillSources();
 engineStatus();

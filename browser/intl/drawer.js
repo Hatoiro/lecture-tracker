@@ -1,4 +1,5 @@
 // 用語集の確認・手直しのパネル(授業の前も、授業中も同じもの)
+import { langInfo } from "./config.js";
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
 let dlg = null, current = null, filter = { q: "", check: false };
@@ -17,7 +18,7 @@ function ensure() {
   const sub = el("p", "muted tr-drawer-sub");
   const tools = el("div", "tr-drawer-tools");
   const q = el("input");
-  q.type = "search"; q.placeholder = "検索(日本語・英語)"; q.setAttribute("aria-label", "用語を検索");
+  q.type = "search"; q.placeholder = "検索(日本語・訳)"; q.setAttribute("aria-label", "用語を検索");
   q.oninput = () => { filter.q = q.value.trim(); draw(); };
   const chk = el("label", "check");
   const cb = el("input"); cb.type = "checkbox";
@@ -28,7 +29,7 @@ function ensure() {
   const add = el("form", "tr-gl-add");
   add.setAttribute("aria-label", "用語を追加");
   const aJa = el("input"); aJa.placeholder = "日本語の用語"; aJa.setAttribute("aria-label", "追加する日本語の用語");
-  const aEn = el("input"); aEn.placeholder = "英訳"; aEn.setAttribute("aria-label", "追加する用語の英訳");
+  const aEn = el("input"); aEn.className = "tr-add-en"; aEn.placeholder = "訳"; aEn.setAttribute("aria-label", "追加する用語の訳");
   const aBtn = el("button", "btn btn-small", "追加"); aBtn.type = "submit";
   add.append(aJa, aEn, aBtn);
   add.onsubmit = async (e) => {
@@ -51,6 +52,9 @@ function draw() {
   const list = dlg.querySelector(".tr-gl-list");
   list.textContent = "";
   const c = g.counts();
+  const L = langInfo(g.lang);
+  dlg.querySelector("#tr-drawer-title").textContent = `用語集 / Glossary:日本語 → ${L.native}`;
+  dlg.querySelector(".tr-add-en").placeholder = `${L.native} の訳`;
   dlg.querySelector(".tr-drawer-sub").textContent =
     `${g.name || "資料なし"}:${c.n} 語` + (c.check ? `(要確認 ${c.check})` : "") + "。訳の欄を直すと、その場で保存されます。";
   const q = filter.q.toLowerCase();
@@ -66,7 +70,8 @@ function draw() {
     if (x.line) ja.title = x.line;
     const en = el("input", "tr-gl-en");
     en.value = x.en || "";
-    en.setAttribute("aria-label", `${x.ja} の英訳`);
+    en.setAttribute("aria-label", `${x.ja} の訳`);
+    en.lang = g.lang;
     en.disabled = x.hidden;
     const scope = el("select", "tr-gl-scope");
     scope.setAttribute("aria-label", `${x.ja} の訳を使う範囲`);

@@ -31,7 +31,7 @@ export function normTerm(t) {
   return [...rest].length >= 2 ? rest : t;
 }
 
-// 語が出てくる1行(授業前の英訳で、意味を決める手がかりにする)
+// 語が出てくる1行(授業前の訳で、意味を決める手がかりにする)
 function contextLine(text, term) {
   const line = text.split(/\n/).find((l) => l.includes(term)) || "";
   const s = line.trim();
@@ -98,7 +98,7 @@ export async function deckId(texts) {
   return "deck_" + [...new Uint8Array(buf)].slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-// 置き換え方式:文の中の用語を英訳に置き換える(翻訳の前に)。hits は findTerms の結果、en は ja→英訳
+// 置き換え方式:文の中の用語を、用語集の訳に置き換える(翻訳の前に)。hits は findTerms の結果、en は ja→訳
 export function substitute(text, hits, en) {
   let out = "", last = 0;
   for (const h of hits) {
@@ -110,14 +110,26 @@ export function substitute(text, hits, en) {
   return (out + text.slice(last)).replace(/ {2,}/g, " ").trim();
 }
 
-// 訳の中に用語の英訳が入っているか(大文字・小文字、複数形の s は区別しない)
-export function containsTerm(english, term) {
-  const norm = (s) => ` ${s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
-  const e = norm(english), t = norm(term).trim();
+// 訳の中に用語の訳が入っているか
+//  英語:大文字・小文字、複数形の s などは区別しない
+//  ほかの空白で区切る言語(ベトナム語など):大文字・小文字と記号を無視して、そのまま含まれるかで探す
+//  空白で区切らない言語(中国語・タイ語など)と韓国語(助詞が語に付く・分かち書きが揺れる):空白と記号も除いて探す
+export function containsTerm(translation, term, lang = "en") {
+  const text = String(translation || ""), t0 = String(term || "").trim();
+  if (!t0) return true;
+  if (["zh", "zh-Hant", "ja", "th", "my", "ko"].includes(lang)) {
+    const strip = (s) => s.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
+    return strip(text).includes(strip(t0));
+  }
+  const norm = (s) => ` ${s.toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+  const e = norm(text), t = norm(t0).trim();
   if (!t) return true;
-  const words = t.split(" ").map((w) => w.replace(/(es|s)$/, ""));
-  const re = new RegExp(`\\b${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[a-z]{0,3}").join("\\s+")}\\b`);
-  return re.test(e);
+  const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (lang === "en") {
+    const words = t.split(" ").map((w) => w.replace(/(es|s)$/, ""));
+    return new RegExp(`(^|\\s)${words.map((w) => esc(w) + "[a-z]{0,3}").join("\\s+")}(?=\\s|$)`).test(e);
+  }
+  return e.includes(t);
 }
 
 // ノート(.md)から書き起こしを取り出す(比較ページ用):「- [10:42:15] 本文」の行と、「**キーワード**:」の行
