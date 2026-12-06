@@ -1,7 +1,8 @@
-// 授業中の翻訳:発言(span)を受け取り、用語の英訳をすぐ付け、文の翻訳を待ち行列で順に行う
+// 授業中の翻訳:発言(span)を受け取り、用語の訳をすぐ付け、文の翻訳を待ち行列で順に行う
+// 訳す言語は英語に限らない(lang)。画面の部品の名前(tr-en など)は、言語に関係なく「訳」の意味
 // 翻訳がオンの時だけ読み込まれる(オフの時は、このファイルは読み込まれない)
 import { downloadText } from "../engine/backend.js";
-import { intlConfig, MODES } from "./config.js";
+import { intlConfig, langInfo, MODES } from "./config.js";
 import { openGlossary, glossaryOpen } from "./drawer.js";
 import { translateSpan } from "./engines.js";
 import { buildRecord, pruneBilingual, recordToMd, saveRecord } from "./notes.js";
@@ -10,12 +11,15 @@ import { prefs } from "./store.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const DISPLAY = [["both", "両方"], ["ja", "日本語"], ["en", "English"]];
+// 表示の切り替え。"en" は「訳だけ」の意味(英語以外でも同じ値。ラベルだけ言語の名前にする)
+const displayOptions = (lang) => [["both", "両方"], ["ja", "日本語"], ["en", langInfo(lang).native]];
 const ENGINE_NAMES = { builtin: "ブラウザ内蔵の翻訳", opus: "軽量モデル", gemini: "Gemini", mock: "模擬" };
 
 // LT:engine/backend.js。mode:"glossary"|"builtin"|"opus"|"gemini"。engine:文を訳すもの(用語集だけなら null)
 // fallback:外部が失敗した時に代わりに使う端末内のエンジン(なければ null)
 export function startHub(LT, { mode, engine, fallback = null, glossary }) {
+  const lang = glossary.lang || "en";
+  const DISPLAY = displayOptions(lang);
   const records = new Map();        // spanId → { status, en, missing, how, ms, engine, error }
   const texts = new Map();          // spanId → 日本語
   const order = [];
@@ -76,7 +80,7 @@ export function startHub(LT, { mode, engine, fallback = null, glossary }) {
     if (m.type === "hello") (m.spans || []).forEach((sp) => addSpan(sp, false));
     else if (m.type === "span") addSpan(m.span, true);
     else if (m.type === "slow" && sentences && engine && engine.id !== "gemini") {
-      // 文字起こしが追いついていない:文字起こしを守るため、文の翻訳を止める(用語の英訳は続ける)
+      // 文字起こしが追いついていない:文字起こしを守るため、文の翻訳を止める(用語の訳は続ける)
       pausedBySlow = true;
       setSentences(false);
     }
@@ -101,7 +105,7 @@ export function startHub(LT, { mode, engine, fallback = null, glossary }) {
     const rec = records.get(id) || {};
     if (rec.status && rec.status !== "none") {
       const box = el("div", "tr-en");
-      box.lang = "en";
+      box.lang = lang;
       if (rec.status === "done") {
         box.append(el("span", null, rec.en || "(訳がありませんでした)"));
         if (rec.missing && rec.missing.length) box.append(el("span", "tr-miss", ` (${rec.missing.map((ja) => `${ja} = ${glossary.en(ja)}`).join("; ")})`));
@@ -118,7 +122,7 @@ export function startHub(LT, { mode, engine, fallback = null, glossary }) {
     }
     if (hits.length) {
       const terms = el("div", "tr-terms");
-      terms.lang = "en";
+      terms.lang = lang;
       terms.textContent = [...new Map(hits.map((h) => [h.ja, glossary.en(h.ja)]))].map(([ja, en]) => `${en} (${ja})`).join(" · ");
       line.append(terms);
     }
@@ -139,7 +143,7 @@ export function startHub(LT, { mode, engine, fallback = null, glossary }) {
     chip.dataset.ja = ja;
     chip.querySelectorAll(".tr-chip-en").forEach((x) => x.remove());
     const en = glossary.en(ja);
-    if (en) { const s = el("span", "tr-chip-en", en); s.lang = "en"; chip.append(s); }
+    if (en) { const s = el("span", "tr-chip-en", en); s.lang = lang; chip.append(s); }
   }
   glossary.onChange(refreshAll);
 
@@ -161,7 +165,7 @@ export function startHub(LT, { mode, engine, fallback = null, glossary }) {
       if (layer.querySelectorAll(".tr-mark").length >= intlConfig.GLOSSARY_LABELS_ON_SLIDE) return;
       const label = el("span", "tr-mark", en);
       label.dataset.ja = t.term;
-      label.lang = "en";
+      label.lang = lang;
       rect.append(label);
     },
   };
@@ -204,10 +208,10 @@ export function startHub(LT, { mode, engine, fallback = null, glossary }) {
     // 知らせ
     let msg = null, btn = null;
     if (pausedBySlow && !sentences) {
-      msg = "文字起こしが遅れているため、文の翻訳を止めました(用語の英訳は続けます)。";
+      msg = "文字起こしが遅れているため、文の翻訳を止めました(用語の訳は続けます)。";
       btn = ["文の翻訳を再開", () => { pausedBySlow = false; setSentences(true); }];
     } else if (!sentences && mode !== "glossary" && engine) {
-      msg = "文の翻訳を止めています(用語の英訳だけ表示しています)。";
+      msg = "文の翻訳を止めています(用語の訳だけ表示しています)。";
       btn = ["文の翻訳を再開", () => setSentences(true)];
     } else if (sentences && queue.pending.length > intlConfig.QUEUE_WARN) {
       msg = `翻訳が遅れています(${queue.size}件待ち)。「用語集だけ」にすると軽くなります。`;
@@ -263,7 +267,7 @@ export function startHub(LT, { mode, engine, fallback = null, glossary }) {
     if (row) row.prepend(dlgBtn);
     await queue.drain(30000);                    // 残りの訳を待つ(最大30秒)
     const s = LT.session;
-    lastRecord = buildRecord(s, records, glossary, { mode, engineName: mode === "glossary" ? "用語集だけ" : ENGINE_NAMES[engine.id] || engine.id });
+    lastRecord = buildRecord(s, records, glossary, { mode, lang, engineName: mode === "glossary" ? "用語集だけ" : ENGINE_NAMES[engine.id] || engine.id });
     if (!LT.demo) { await saveRecord(lastRecord); await pruneBilingual(); }
     dlgBtn.disabled = false;
     dlgBtn.textContent = label;

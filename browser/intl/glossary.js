@@ -1,16 +1,26 @@
 // 対訳用語集。訳を選ぶ順番:
 //   ① 自分の用語集で「この資料だけ」にした訳  ② 自分の用語集(ほかの授業でも使う訳)  ③(将来)読み込んだ用語集  ④ 資料ごとの自動訳
+// 訳す言語ごとに別の用語集になる(lang)。英語の保存の形(キー)は、言語を選べるようにする前と同じ
+// ※ 中の変数名の en は「訳」の意味(英語に限らない)
 import { intlConfig } from "./config.js";
 import { deckId as makeDeckId, findTerms, glossaryCandidates } from "./extract.js";
 import * as store from "./store.js";
 
-const HAS_JA = /[ぁ-んァ-ヶ一-龥々]/u;
-export const needsCheck = (ja, en) => !en || en.trim() === ja || HAS_JA.test(en) || en.length > 60;
+const HAS_JA = /[ぁ-んァ-ヶ一-龥々]/u, HAS_KANA = /[ぁ-んァ-ヶ]/u;
+// 要確認:訳が空・日本語のまま・長すぎる。中国語は漢字を使うので、かなが残っている時だけ「日本語のまま」とみなす
+export const needsCheck = (ja, en, lang = "en") =>
+  !en || en.trim() === ja || (String(lang).startsWith("zh") ? HAS_KANA : HAS_JA).test(en) || en.length > 60;
+
+// 保存のキー:英語は以前と同じ形(ja・ja@deckId・deckId)、ほかの言語は先頭(または末尾)に言語を付ける
+const userKey = (lang, ja) => (lang === "en" ? ja : `${lang}:${ja}`);
+const deckUserKey = (lang, ja, deckId) => `${userKey(lang, ja)}@${deckId}`;
+const deckKey = (lang, deckId) => (lang === "en" ? deckId : `${deckId}@${lang}`);
 
 export class Glossary {
-  constructor(deckId, name = "") {
+  constructor(deckId, name = "", lang = intlConfig.TARGET_LANG) {
     this.deckId = deckId;
     this.name = name;
+    this.lang = lang;
     this.auto = new Map();       // ja → en(資料ごとの自動訳)
     this.meta = new Map();       // ja → { firstPage, line }
     this.hidden = new Set();     // この資料では使わない語
@@ -21,8 +31,8 @@ export class Glossary {
     this._terms = null;
   }
 
-  static async forDeck(deck) {
-    const g = new Glossary(deck.length ? await makeDeckId(deck.texts) : null, (deck.fileNames || []).join("・"));
+  static async forDeck(deck, lang = intlConfig.TARGET_LANG) {
+    const g = new Glossary(deck.length ? await makeDeckId(deck.texts) : null, (deck.fileNames || []).join("・"), lang);
     await g.load();
     return g;
   }
@@ -30,9 +40,10 @@ export class Glossary {
   async load() {
     this.user.clear(); this.deckUser.clear();
     for (const r of await store.all("glossary").catch(() => [])) {
+      if ((r.lang || "en") !== this.lang) continue;
       if (r.scope === "deck") { if (r.deckId === this.deckId) this.deckUser.set(r.ja, r.en); } else this.user.set(r.ja, r.en);
     }
-    const d = this.deckId ? await store.get("deckTerms", this.deckId).catch(() => null) : null;
+    const d = this.deckId ? await store.get("deckTerms", deckKey(this.lang, this.deckId)).catch(() => null) : null;
     if (d) {
       this.engine = d.engine;
       for (const t of d.terms) { if (t.en) this.auto.set(t.ja, t.en); this.meta.set(t.ja, { firstPage: t.firstPage, line: t.line }); }
@@ -76,7 +87,7 @@ export class Glossary {
     for (const [ja, m] of this.meta) {
       const en = this.en(ja) || "";
       out.push({ ja, en, firstPage: m.firstPage, line: m.line, source: this.source(ja), hidden: this.hidden.has(ja),
-                 needsCheck: !this.hidden.has(ja) && this.source(ja) === "auto" && needsCheck(ja, en) });
+                 needsCheck: !this.hidden.has(ja) && this.source(ja) === "auto" && needsCheck(ja, en, this.lang) });
     }
     for (const ja of new Set([...this.deckUser.keys(), ...this.user.keys()])) {
       if (!this.meta.has(ja)) out.push({ ja, en: this.en(ja), firstPage: null, line: "", source: this.source(ja), hidden: false, needsCheck: false, extra: true });
@@ -120,21 +131,22 @@ export class Glossary {
   async saveDeck() {
     if (!this.deckId) return;
     const terms = [...this.meta].map(([ja, m]) => ({ ja, en: this.auto.get(ja) || "", firstPage: m.firstPage, line: m.line }));
-    await store.put("deckTerms", { deckId: this.deckId, name: this.name, engine: this.engine, terms, hidden: [...this.hidden], updated: Date.now() }).catch(() => {});
+    await store.put("deckTerms", { deckId: deckKey(this.lang, this.deckId), deck: this.deckId, lang: this.lang, name: this.name, engine: this.engine,
+                                   terms, hidden: [...this.hidden], updated: Date.now() }).catch(() => {});
   }
 
   // 手で直す。scope:"global"(ほかの授業でも使う)か "deck"(この資料だけ)
   async setUser(ja, en, scope = "global") {
     ja = ja.trim(); en = (en || "").trim();
     if (!ja) return;
-    const gKey = ja, dKey = `${ja}@${this.deckId}`;
+    const lang = this.lang, gKey = userKey(lang, ja), dKey = deckUserKey(lang, ja, this.deckId);
     if (scope === "deck" && this.deckId) {
       this.deckUser.set(ja, en);
-      await store.put("glossary", { key: dKey, ja, en, scope: "deck", deckId: this.deckId, updated: Date.now() }).catch(() => {});
+      await store.put("glossary", { key: dKey, ja, en, lang, scope: "deck", deckId: this.deckId, updated: Date.now() }).catch(() => {});
     } else {
       this.user.set(ja, en);
       this.deckUser.delete(ja);
-      await store.put("glossary", { key: gKey, ja, en, scope: "global", updated: Date.now() }).catch(() => {});
+      await store.put("glossary", { key: gKey, ja, en, lang, scope: "global", updated: Date.now() }).catch(() => {});
       await store.del("glossary", dKey).catch(() => {});
     }
     if (this.hidden.delete(ja)) await this.saveDeck();
@@ -144,8 +156,8 @@ export class Glossary {
   // 手直しを取り消して、自動訳に戻す
   async resetUser(ja) {
     this.user.delete(ja); this.deckUser.delete(ja);
-    await store.del("glossary", ja).catch(() => {});
-    await store.del("glossary", `${ja}@${this.deckId}`).catch(() => {});
+    await store.del("glossary", userKey(this.lang, ja)).catch(() => {});
+    await store.del("glossary", deckUserKey(this.lang, ja, this.deckId)).catch(() => {});
     this._changed();
   }
 

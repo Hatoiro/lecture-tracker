@@ -1,6 +1,6 @@
 // 留学生向け拡張の入口。いつも読み込まれるのはこのファイルだけで、設定画面に「翻訳」の欄を足す
 // 翻訳が「オフ」なら、授業中は何もしない(翻訳の部品 hub.js などは読み込まない)
-import { MODES, intlConfig } from "./config.js";
+import { MODES, intlConfig, LANGS, langInfo, isLang, OPUS_LANGS } from "./config.js";
 import { prefs } from "./store.js";
 import * as store from "./store.js";
 
@@ -11,23 +11,27 @@ const MOCK = LOCAL && new URLSearchParams(location.search).get("mock") != null; 
 
 let LT = null;
 let engines = null;           // 読み込んだエンジンの部品(必要になった時だけ読み込む)
-const inst = {};              // モードごとのエンジン(1つずつ)
+const inst = {};              // モード・言語ごとのエンジン(1つずつ)
 let started = false;
+let langStatus = null;        // 言語ごとの、内蔵の翻訳が使えるか(設定画面で一度だけ調べる)
 
 export const currentMode = () => { const m = prefs.get("mode", "off"); return MODES[m] ? m : "off"; };
+export const currentLang = () => { const l = prefs.get("lang", intlConfig.TARGET_LANG); return isLang(l) ? l : intlConfig.TARGET_LANG; };
+const builtinBad = (st) => st === "unsupported" || st === "unavailable";
 
 async function loadEngines() { if (!engines) engines = await import("./engines.js"); return engines; }
-async function engineFor(mode) {
+async function engineFor(mode, lang = currentLang()) {
   const E = await loadEngines();
-  if (!inst[mode]) inst[mode] = E.makeEngine(mode, { getKey: () => LT.key, mock: MOCK });
-  return inst[mode];
+  const k = `${mode}:${lang}`;
+  if (!(k in inst)) inst[k] = E.makeEngine(mode, { getKey: () => LT.key, mock: MOCK, lang });
+  return inst[k];              // 軽量モデルは英語だけ(ほかの言語では null)
 }
-// 用語集の英訳に使うもの(「用語集だけ」の時は、使える端末内の翻訳)
+// 用語集の訳に使うもの(「用語集だけ」の時は、使える端末内の翻訳。なければ null=手で入れる)
 async function termEngineFor(mode) {
   if (mode === "glossary") {
     const b = await engineFor("builtin");
-    const st = await b.status();
-    return st === "unavailable" || st === "unsupported" ? engineFor("opus") : b;
+    if (MOCK || !builtinBad(await b.status())) return b;
+    return OPUS_LANGS.includes(currentLang()) ? engineFor("opus") : null;
   }
   return mode === "off" ? null : engineFor(mode);
 }
@@ -42,8 +46,11 @@ export async function init(backend) {
   css.href = new URL("./intl.css", import.meta.url).href;
   document.head.append(css);
   // 留学生向けの入口(?for=intl):翻訳がオフなら「標準」にして始める(使えない環境では、refresh が軽量モデルに切り替える)
-  const entry = new URLSearchParams(location.search).get("for") === "intl";
+  const q = new URLSearchParams(location.search);
+  const entry = q.get("for") === "intl";
   if (entry && currentMode() === "off") { prefs.set("mode", "builtin"); prefs.set("used", "1"); }
+  // 訳す言語の指定(例:?for=intl&lang=vi)。知らない言語は無視する
+  if (q.get("lang") && isLang(q.get("lang"))) prefs.set("lang", q.get("lang"));
   buildSetupBox(entry);
   // 一度も翻訳を使っていなければ、翻訳用のデータベースは作らない(開かない)
   if (prefs.get("used")) {
@@ -63,9 +70,18 @@ function buildSetupBox(entry = false) {
   const lg = el("legend", null, "留学生向け:翻訳");
   const beta = el("span", "tr-beta", "β 試験中");
   beta.title = "試験中の機能です。実際の授業での訳の正しさ・遅れを確かめているところです";
-  lg.append(beta, el("span", "muted legend-sub", "For international students — 日本語の講義に英訳と対訳用語集を付けます"));
+  lg.append(beta, el("span", "muted legend-sub", "For international students — 日本語の講義に、訳と対訳用語集を付けます(英語・中国語・韓国語・ベトナム語など)"));
   const betaNote = el("p", "muted tr-beta-note",
     "試験中(β)の機能です。訳は機械翻訳なので、誤りを含みます。書き起こしの日本語と見比べながら使ってください。 / Beta: machine translation may contain errors. Please compare it with the Japanese transcript.");
+  // 訳す言語
+  const langRow = el("label", "tr-lang");
+  langRow.append(el("span", "tr-lang-label", "訳す言語 / Language"));
+  const langSel = el("select");
+  langSel.id = "tr-lang";
+  for (const [code, native, ja] of LANGS) langSel.append(new Option(`${native}(${ja})`, code));
+  langSel.value = currentLang();
+  langSel.onchange = () => { prefs.set("lang", langSel.value); refresh(); };
+  langRow.append(langSel);
   const modes = el("div", "tr-modes");
   modes.setAttribute("role", "radiogroup");
   modes.setAttribute("aria-label", "翻訳の設定");
@@ -88,12 +104,12 @@ function buildSetupBox(entry = false) {
   const bar = el("div", "bar"); bar.id = "tr-bar"; bar.hidden = true; bar.append(el("span"));
   const note = el("p", "muted"); note.id = "tr-note";
   note.setAttribute("aria-live", "polite");
-  box.append(lg, betaNote, modes, row, bar, note);
+  box.append(lg, betaNote, langRow, modes, row, bar, note);
   if (entry) {
     const hello = el("div", "tr-welcome");
     hello.lang = "en";
     hello.append(el("strong", null, "Welcome, international students!"),
-      el("span", null, " Translation is on: you will see English under the Japanese transcript, and English for the technical terms on the slides. Before class, press “翻訳を準備する” (Prepare translation), add your slides (PDF), and press “用語集を確認する” (Check glossary)."));
+      el("span", null, " Translation is on: you will see a translation under the Japanese transcript, and translations of the technical terms on the slides. Choose your language in “訳す言語 / Language” (English, 中文, 한국어, Tiếng Việt, …). Before class, press “翻訳を準備する” (Prepare translation), add your slides (PDF), and press “用語集を確認する” (Check glossary)."));
     box.insertBefore(hello, betaNote);
   }
   // 講義資料の欄のすぐ後(マイクの前)に置く
@@ -139,21 +155,43 @@ async function refresh() {
   $("tr-prep").hidden = !["builtin", "opus", "glossary"].includes(mode);
   $("tr-gl").hidden = mode === "off";
   refreshGemini();
+  const lang = currentLang(), L = langInfo(lang);
+  const sel = $("tr-lang");
+  if (sel) { sel.value = lang; sel.closest(".tr-lang").hidden = mode === "off"; }
   if (mode === "off") { setNote("オフの時は、いまの講義トラッカーとまったく同じに動きます。"); return; }
-  // 内蔵の翻訳が使えるか
   const E = await loadEngines();
-  const st = await (MOCK ? Promise.resolve("available") : new E.BuiltinEngine().status());
+  // 言語ごとに、内蔵の翻訳が使えるかを調べて、言語の一覧に印を付ける(一度だけ)
+  if (!langStatus) {
+    langStatus = {};
+    await Promise.all(LANGS.map(async ([code]) => { langStatus[code] = MOCK ? "available" : await E.BuiltinEngine.statusFor(code); }));
+    if (sel) [...sel.options].forEach((o) => { if (builtinBad(langStatus[o.value]) && langStatus[o.value] !== "unsupported") o.textContent += " ※内蔵の翻訳なし"; });
+  }
+  // 内蔵の翻訳が、この言語で使えるか
+  const st = langStatus[lang] || "unavailable";
+  const bad = builtinBad(st);
+  const opusOk = OPUS_LANGS.includes(lang);
+  const alt = opusOk ? "代わりに「軽量モデル」を選んでください" : "代わりに「用語集だけ」(用語の訳は手で入れる)か、「外部:Gemini」を選んでください";
   const bl = document.querySelector('.tr-mode[data-mode="builtin"]');
-  const bad = st === "unsupported" || st === "unavailable";
   bl.querySelector("input").disabled = bad;
   bl.classList.toggle("off", bad);
   bl.querySelector(".tr-mode-note").textContent = bad
-    ? (st === "unsupported" ? "このブラウザにはありません(Chrome 138 以降・Edge 148 以降のパソコン版で使えます)。代わりに「軽量モデル」を選んでください" : "この環境では日本語→英語の翻訳が使えません。代わりに「軽量モデル」を選んでください")
-    : MODES.builtin.note + (st === "available" ? "(準備済み)" : "(初回だけ言語のデータをダウンロード)");
-  if (bad && mode === "builtin") { prefs.set("mode", "opus"); return refresh(); }
+    ? (st === "unsupported" ? `このブラウザにはありません(Chrome 138 以降・Edge 148 以降のパソコン版で使えます)。${alt}` : `この環境では日本語→${L.ja}の翻訳が使えません。${alt}`)
+    : MODES.builtin.note + (st === "available" ? "(準備済み)" : `(初回だけ${L.ja}のデータをダウンロード)`);
+  // 軽量モデルは英語だけ
+  const ol = document.querySelector('.tr-mode[data-mode="opus"]');
+  ol.querySelector("input").disabled = !opusOk;
+  ol.classList.toggle("off", !opusOk);
+  ol.querySelector(".tr-mode-note").textContent = opusOk ? MODES.opus.note : `軽量モデルは英語だけです(${L.ja}には使えません)。`;
+  // 選べない設定になっていたら、端末内で使えるものに切り替える(外部の Gemini には自動では切り替えない)
+  if ((mode === "builtin" && bad) || (mode === "opus" && !opusOk)) {
+    prefs.set("mode", mode === "builtin" && opusOk ? "opus" : !bad ? "builtin" : "glossary");
+    return refresh();
+  }
   const ready = await engineReady(mode);
-  setNote(mode === "gemini" ? "授業中、書き起こしの文字が Google に送られます。うまくいかない時は、使えれば内蔵の翻訳で代わりに訳します。"
-    : ready ? "準備できています。資料を選んだら「用語集を確認する」で、授業の前に用語の訳を確かめられます。"
+  const noTermEngine = mode === "glossary" && !(await termEngineFor(mode));
+  setNote(mode === "gemini" ? `授業中、書き起こしの文字が Google に送られ、${L.ja}に訳されます。うまくいかない時は、使えれば内蔵の翻訳で代わりに訳します。`
+    : noTermEngine ? `この環境では${L.ja}への端末内の翻訳が使えないため、用語の訳は「用語集を確認する」で手で入れてください。`
+    : ready ? `準備できています(日本語→${L.ja})。資料を選んだら「用語集を確認する」で、授業の前に用語の訳を確かめられます。`
     : "授業の前に「翻訳を準備する」を押してください(初回だけダウンロード。授業中のダウンロードを避けるため)。");
 }
 
@@ -174,7 +212,7 @@ async function prepare(loud, quiet = false) {
     const b = await engineFor("builtin");
     if (MOCK || !["unsupported", "unavailable"].includes(await b.status())) targets.push(["内蔵の翻訳", b]);
   }
-  if (mode === "opus" || (mode === "glossary" && !targets.length)) { if (!quiet) targets.push(["軽量モデル", await engineFor("opus")]); }
+  if ((mode === "opus" || (mode === "glossary" && !targets.length)) && OPUS_LANGS.includes(currentLang())) { if (!quiet) targets.push(["軽量モデル", await engineFor("opus")]); }
   for (const [name, e] of targets) {
     if (e.ready) continue;
     try {
@@ -214,14 +252,14 @@ async function reviewGlossary() {
       setNote("資料を読み込んでいます…");
       deck = SlideDeck.fromPdfs(await Promise.all(ids.map((id) => LT.parse(id))), deckKind());
     } else deck = SlideDeck.empty();
-    const g = await Glossary.forDeck(deck);
+    const g = await Glossary.forDeck(deck, currentLang());
     if (deck.length) {
       if (prepP) {
         setNote("用語を訳す準備をしています…");
         await prepP;
         setBar(null);
       }
-      setNote("資料から用語を抜き出して、英訳しています…");
+      setNote(`資料から用語を抜き出して、${langInfo(currentLang()).ja}に訳しています…`);
       const c = await g.build(deck, termEngine, (p) => setBar(p));
       setBar(null);
       setNote(`用語集:${c.n} 語` + (c.check ? `(要確認 ${c.check} 語。訳が日本語のまま・空のものです)` : "") + "。直した訳は、このブラウザに保存されます。");
@@ -237,13 +275,15 @@ async function reviewGlossary() {
 
 // ---------------- 授業が始まった時 ----------------
 async function begin() {
-  const mode = currentMode();
+  let mode = currentMode();
   if (mode === "off") return;
   prefs.set("used", "1");
   const [{ startHub }, { Glossary }] = await Promise.all([import("./hub.js"), import("./glossary.js")]);
   const deck = LT.session.deck;
-  const glossary = await Glossary.forDeck(deck);
-  const engine = mode === "glossary" ? null : await engineFor(mode);
+  const lang = currentLang();
+  const glossary = await Glossary.forDeck(deck, lang);
+  let engine = mode === "glossary" ? null : await engineFor(mode, lang);
+  if (!engine) mode = "glossary";            // この言語では使えないエンジン(軽量モデル)だった時は、用語集だけにする
   let fallback = null;
   if (mode === "gemini") {
     const b = await engineFor("builtin");
@@ -303,7 +343,7 @@ function hookNotes() {
         if (!rec) return;
         const b = el("button", "btn btn-small tr-note-dl", "対訳ノート");
         b.type = "button";
-        b.title = "日本語と英訳を並べたノート(.md)";
+        b.title = "日本語と訳を並べたノート(.md)";
         b.onclick = () => downloadText(rec.name, recordToMd(rec));
         const dl = [...row.querySelectorAll("button")].find((x) => x.textContent === "ダウンロード");
         if (dl) dl.after(b); else row.append(b);
