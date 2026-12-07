@@ -377,6 +377,12 @@ export function startHub(LT, { mode, engine, fallback = null, glossary }) {
   const keys = document.querySelector(".statusbar .keys");
   if (keys) { keys.append(" · "); keys.append(el("kbd", null, "T")); keys.append(" 訳の表示"); }
 
+  const waitFor = (sel, ms) => new Promise((resolve) => {
+    const t0 = Date.now();
+    const tick = () => { const e = document.querySelector(sel); if (e || Date.now() - t0 > ms) resolve(e); else setTimeout(tick, 100); };
+    tick();
+  });
+
   // ---------------- 授業の終わり:対訳ノート ----------------
   let lastRecord = null;
   LT.finishedHooks.push(async () => {
@@ -385,7 +391,8 @@ export function startHub(LT, { mode, engine, fallback = null, glossary }) {
     dlgBtn.disabled = true;
     const label = dlgBtn.textContent;
     dlgBtn.textContent = "対訳ノートを作っています…";
-    const row = document.querySelector("dialog.summary-dialog .summary-actions");
+    // まとめの画面は、まとめを訳し終えてから出る(最大20秒)ので、出るのを待ってからボタンを足す
+    const row = await waitFor("dialog.summary-dialog .summary-actions", 25000);
     if (row) row.prepend(dlgBtn);
     await queue.drain(30000);                    // 残りの訳を待つ(最大30秒)
     const s = LT.session;
