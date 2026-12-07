@@ -65,6 +65,7 @@ URL の最後に `?mock=1` を付けると、モデルとマイクを使わな�
 - 試験中(β)。設定欄と授業中の表示に「β」と出す。実際の授業で測り終えたら外す(`intl/settings.js` の `tr-beta`、`intl/hub.js` の「訳(β)」)
 - 留学生向けの入口:URL の最後に `?for=intl` を付けて開くと、翻訳が「オフ」なら「標準」に切り替え、英語の案内を出す
   (例:`https://hatoiro.github.io/lecture-tracker/?for=intl`)。一度切り替えた後は、利用者が選んだ設定が続く
+- 画面の表示言語:地球儀の印で「日本語 / English」(`intl/i18n.js`・対応表は `intl/i18n-en.js`)。画面の文を足した・変えた時は、対応表にも足す
 - 訳す言語は英語のほか、中国語・韓国語・ベトナム語など(`intl/config.js` の `LANGS`)。`&lang=vi` のように入口リンクで指定もできる。軽量モデルは英語だけ
 - 翻訳の比べ方:`intl/bench.html`
 - 設計:`../docs/設計書.md`

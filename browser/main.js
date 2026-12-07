@@ -22,3 +22,9 @@ try {
   const intl = await import("./intl/settings.js");
   await intl.init(backend);
 } catch (e) { console.warn("留学生向け拡張を読み込めませんでした(講義トラッカーはそのまま使えます)", e); }
+
+// 画面の表示言語(日本語 / English)。地球儀の印で切り替える。日本語の時は印を出すだけで、画面には何もしない
+try {
+  const i18n = await import("./intl/i18n.js");
+  await i18n.init();
+} catch (e) { console.warn("表示言語の切り替えを読み込めませんでした(日本語のまま使えます)", e); }
