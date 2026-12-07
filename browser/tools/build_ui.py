@@ -79,6 +79,11 @@ def build_js():
       layer.append(r);''', '''                               width: (x1 - x0) * 100 + "%", height: (y1 - y0) * 100 + "%" });
       layer.append(r);
       if (window.LTX) window.LTX.mark(r, t);''', n)
+    # 要点(要約)欄:翻訳がオンなら、表示の切り替え(両方/日本語/訳)に合わせて要点にも訳を付ける
+    s = sub(s, '''  if (item.error) body.append(el("div", "fixes", item.error));
+}''', '''  if (item.error) body.append(el("div", "fixes", item.error));
+  if (window.LTX && window.LTX.summary) window.LTX.summary(body, item);
+}''', n)
     return s
 
 

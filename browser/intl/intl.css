@@ -104,3 +104,12 @@ body.bench { overflow: auto; height: auto; }
 .tr-lang[hidden] { display: none; }
 .tr-lang-label { font-size: 13px; font-weight: 600; }
 .tr-lang select { height: 34px; padding: 0 10px; border-radius: var(--r-s, 8px); border: 1px solid var(--line-strong); background: var(--panel); color: var(--text); font: inherit; font-size: 14px; }
+
+/* 要点(要約)欄の訳:表示の切り替えに合わせる(両方/日本語/訳) */
+.tr-sum-tr { display: block; margin-top: 2px; font-size: 13px; line-height: 1.6; color: var(--blue-text, #1D4ED8); }
+.sum-title .tr-sum-tr { font-size: 14px; }
+.tr-sum-tr.wait { color: var(--muted); }
+body[data-tr="ja"] .tr-sum-tr, body[data-tr="ja"] #sum-body .tr-gloss { display: none; }
+body[data-tr="ja"] #sum-body .tr-term { text-decoration: none; }
+body[data-tr="en"] #sum-body .has-tr > .tr-sum-ja { display: none; }
+body[data-tr="en"] #sum-body .has-tr > .tr-sum-tr { font-size: 15px; color: var(--text); margin-top: 0; }
