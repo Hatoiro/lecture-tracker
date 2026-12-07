@@ -128,6 +128,12 @@ export class GeminiEngine {
     const d = parseJson(raw);
     return new Map(Object.entries(d.terms || d).filter(([, v]) => typeof v === "string"));
   }
+  // 要点など、短い文をまとめて1回で訳す(依頼の回数を増やさないため)。戻り値:訳の配列(同じ順)
+  async translateList(texts, terms = []) {
+    const d = parseJson(await this._ask(geminiListPrompt(texts, terms, this.lang)));
+    const out = Array.isArray(d.translations) ? d.translations : [];
+    return texts.map((_, i) => (typeof out[i] === "string" ? out[i] : ""));
+  }
   async translateMany(texts) {                     // 用語の指示なしで訳す(比較ページなど)
     const out = [];
     for (const t of texts) out.push(await this.translateSpan(t, [], ""));
@@ -157,6 +163,19 @@ export function geminiSpanPrompt(text, terms, context, lang = "en") {
 `;
 }
 
+export function geminiListPrompt(texts, terms, lang = "en") {
+  const L = langInfo(lang);
+  const g = terms.length ? terms.map((t) => `${t.ja} = ${t.en}`).join(" / ") : "(なし)";
+  return `次は、日本の大学の講義の要点(箇条書き)です。留学生のために ${L.name}(${L.ja})に訳してください。
+- 用語は、下の「用語集」の訳語を必ず使う
+- 1つずつ、同じ順で訳す。足したり、まとめたりしない
+次のJSONだけを返す:{"translations": ["1つ目の訳", "2つ目の訳", ...]}(${texts.length}個)
+【用語集】${g}
+【訳すもの】
+${JSON.stringify(texts, null, 0)}
+`;
+}
+
 export function geminiTermsPrompt(items, lang = "en") {
   const L = langInfo(lang);
   const list = items.map((x) => `- ${x.ja}${x.line ? `(スライドの行:${x.line})` : ""}`).join("\n");
@@ -183,7 +202,8 @@ export class MockEngine {
 // ---- 1発言を訳す(用語の訳を守らせる) ----
 // terms:[{ja, en}](この発言に出た用語と、用語集の訳)。hits:findTerms の結果
 // 戻り値:{ en, missing:[ja…](訳に入らなかった用語), how:"sub"|"plain"|"glossary" }
-export async function translateSpan(engine, text, hits, enOf, { context = "", substituteTerms = engine.substitutes !== false } = {}) {
+// markOpen:文の途中で切れている時に「…」を付けるか(要点の見出しなど、もともと文でないものには付けない)
+export async function translateSpan(engine, text, hits, enOf, { context = "", substituteTerms = engine.substitutes !== false, markOpen = true } = {}) {
   const lang = engine.lang || "en";
   const terms = [];
   for (const h of hits) { const e = enOf(h.ja); if (e && !terms.some((t) => t.ja === h.ja)) terms.push({ ja: h.ja, en: e }); }
@@ -198,7 +218,7 @@ export async function translateSpan(engine, text, hits, enOf, { context = "", su
     how = substituteTerms && terms.length ? "sub" : "plain";
   }
   en = (en || "").trim();
-  if (endsOpen(text) && en && !/(\.\.\.|…)$/.test(en)) en = en.replace(/[.。]$/, "") + (NO_SPACE(lang) ? "…" : " …");
+  if (markOpen && endsOpen(text) && en && !/(\.\.\.|…)$/.test(en)) en = en.replace(/[.。]$/, "") + (NO_SPACE(lang) ? "…" : " …");
   const missing = terms.filter((t) => !containsTerm(en, t.en, lang)).map((t) => t.ja);
   return { en, missing, how };
 }

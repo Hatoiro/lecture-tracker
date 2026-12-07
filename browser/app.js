@@ -527,6 +527,7 @@ function renderSummary() {
     body.append(el("p", "muted", "(十分な発言がありませんでした)"));
   }
   if (item.error) body.append(el("div", "fixes", item.error));
+  if (window.LTX && window.LTX.summary) window.LTX.summary(body, item);
 }
 
 // ---------------- 書き起こし ----------------

@@ -87,20 +87,27 @@ export function startHub(LT, { mode, engine, fallback = null, glossary }) {
   };
 
   // ---------------- 表示 ----------------
+  // 日本語の文を、用語に点線の下線+小さな訳を付けて入れる。戻り値:見つかった用語
+  function glossInto(target, text) {
+    const hits = glossary.find(text);
+    target.textContent = "";
+    let last = 0;
+    for (const h of hits) {
+      target.append(text.slice(last, h.start));
+      const t = el("span", "tr-term", h.ja);
+      const g = el("span", "tr-gloss", glossary.en(h.ja));
+      g.lang = lang;
+      t.append(g);
+      target.append(t);
+      last = h.end;
+    }
+    target.append(text.slice(last));
+    return hits;
+  }
   function decorate(line, id, text) {
     const textEl = line.querySelector(".line-text");
     if (!textEl) return;
-    const hits = glossary.find(text);
-    textEl.textContent = "";
-    let last = 0;
-    for (const h of hits) {
-      textEl.append(text.slice(last, h.start));
-      const t = el("span", "tr-term", h.ja);
-      t.append(el("span", "tr-gloss", glossary.en(h.ja)));
-      textEl.append(t);
-      last = h.end;
-    }
-    textEl.append(text.slice(last));
+    const hits = glossInto(textEl, text);
     line.querySelectorAll(".tr-en, .tr-terms").forEach((x) => x.remove());
     const rec = records.get(id) || {};
     if (rec.status && rec.status !== "none") {
@@ -147,8 +154,123 @@ export function startHub(LT, { mode, engine, fallback = null, glossary }) {
   }
   glossary.onChange(refreshAll);
 
+  // ---------------- 要点(要約)の訳 ----------------
+  // 表示の切り替え(両方/日本語/訳)に合わせて、要点欄と授業後のまとめにも訳を付ける
+  // 「両方」:日本語の下に訳 「日本語」:訳を隠す 「訳」:訳だけ(訳ができるまでは日本語を出す)
+  const sumCache = new Map();          // 日本語 → { state: "wait"|"done"|"fail", tr }
+  let sumChain = Promise.resolve();
+  const canTranslate = () => sentences && !!engine;
+  async function translateTexts(list) {
+    const enOf = (ja) => glossary.en(ja);
+    const run = async (eng) => {
+      if (eng.translateList) {          // Gemini:用語集の訳を添えて、まとめて1回で
+        const terms = [];
+        for (const t of list) for (const h of glossary.find(t)) if (!terms.some((x) => x.ja === h.ja)) terms.push({ ja: h.ja, en: enOf(h.ja) });
+        return eng.translateList(list, terms);
+      }
+      const out = [];                   // 端末内の翻訳:1つずつ(速いので)。用語の訳は置き換え方式で守る
+      for (const t of list) out.push((await translateSpan(eng, t, glossary.find(t), enOf, { markOpen: false })).en);
+      return out;
+    };
+    try { return await run(engine); } catch (e) { if (fallback) return run(fallback); throw e; }
+  }
+  function requestSummary(list) {
+    const todo = [...new Set(list)].filter((t) => !sumCache.has(t) || sumCache.get(t).state === "fail");
+    if (!todo.length || !canTranslate()) return;
+    todo.forEach((t) => sumCache.set(t, { state: "wait" }));
+    sumChain = sumChain.then(async () => {
+      try {
+        const out = await translateTexts(todo);
+        todo.forEach((t, i) => sumCache.set(t, out[i] ? { state: "done", tr: out[i] } : { state: "fail" }));
+      } catch (e) {
+        console.warn("要点を訳せませんでした", e);
+        todo.forEach((t) => sumCache.set(t, { state: "fail" }));
+      }
+      fillSummary();
+    });
+  }
+  const SUM_TARGETS = ".sum-title, li, p:not(.muted), .sum-sub";
+  function fillSummary() {
+    document.querySelectorAll("#sum-body [data-ja]").forEach((node) => {
+      const c = sumCache.get(node.dataset.ja);
+      node.querySelectorAll(".tr-sum-tr").forEach((x) => x.remove());
+      node.classList.toggle("has-tr", !!(c && c.state === "done"));
+      if (!c || c.state === "fail") return;
+      const t = el("span", "tr-sum-tr" + (c.state === "wait" ? " wait" : ""), c.state === "wait" ? "訳しています…" : c.tr);
+      t.lang = lang;
+      node.append(t);
+    });
+  }
+  function decorateSummary(body) {
+    const list = [];
+    body.querySelectorAll(SUM_TARGETS).forEach((node) => {
+      if (node.closest(".fixes") || node.dataset.ja != null) return;
+      const ja = node.textContent.trim();
+      if (!ja) return;
+      node.dataset.ja = ja;
+      const jaEl = el("span", "tr-sum-ja");
+      glossInto(jaEl, ja);
+      node.textContent = "";
+      node.append(jaEl);
+      list.push(ja);
+    });
+    requestSummary(list);
+    fillSummary();
+  }
+
+  // 授業後のまとめ(各ページの要点)の文字:「両方」なら各行の下に訳を添え、「訳」なら訳だけにする
+  async function localizeSummaryText(text) {
+    if (display === "ja" || !canTranslate()) return text;
+    const lines = text.split("\n");
+    const parsed = lines.map((line, i) => {
+      if (i === 1 || !line.trim() || /^【聞き間違いの訂正案】/.test(line)) return null;   // 日付・空行・日本語の聞き間違いは訳さない
+      let m;
+      if (i === 0 && (m = line.match(/^([^:：]{1,10})([:：])(.+)$/))) return { label: m[1], close: m[2], keep: m[3] };   // 「講義のまとめ:資料名」は資料名を訳さない
+      if ((m = line.match(/^【([^】]+)】(.*)$/))) return { open: "【", label: m[1], close: "】", body: m[2] };
+      if ((m = line.match(/^(■ |・)(.+)$/))) return { mark: m[1], body: m[2] };
+      if ((m = line.match(/^(キーワード)[:：](.+)$/))) return { label: m[1], close: ":", kw: m[2].split(" / ") };
+      if ((m = line.match(/^([^:：]{1,10})[:：](.+)$/))) return { label: m[1], close: ":", body: m[2] };
+      return { body: line };
+    });
+    const need = new Set();
+    for (const p of parsed) {
+      if (!p) continue;
+      if (p.label) need.add(p.label);
+      if (p.body && /[ぁ-んァ-ヶ一-龥々]/u.test(p.body)) need.add(p.body);
+      if (p.kw) p.kw.forEach((k) => { if (!glossary.en(k)) need.add(k); });
+    }
+    const list = [...need].filter(Boolean);
+    const out = list.length ? await translateTexts(list) : [];
+    const tr = new Map(list.map((t, i) => [t, out[i] || ""]));
+    const T = (t) => (t ? glossary.en(t) || tr.get(t) || "" : "");
+    const HAS_JA = /[ぁ-んァ-ヶ一-龥々]/u;
+    const result = [];
+    lines.forEach((line, i) => {
+      const p = parsed[i];
+      if (!p) { result.push(line); return; }
+      const lab = p.label ? `${p.open || ""}${T(p.label) || p.label}${p.close || ""}` : "";
+      // 日本語を含まない部分(「p.1(10:42〜10:45)」など)は訳さずにそのまま使う
+      const body = p.keep != null ? p.keep : p.kw ? p.kw.map((k) => T(k) || k).join(" / ") : HAS_JA.test(p.body) ? T(p.body) : p.body;
+      const whole = `${p.mark || ""}${lab}${body}`;
+      if (display === "en") result.push(body || p.kw ? whole : line);
+      else {
+        result.push(line);
+        const changed = p.kw || (p.body && HAS_JA.test(p.body)) || (p.label && T(p.label));   // 訳したものがある行だけ、下に訳を添える
+        if (body && changed) result.push(`  ${p.mark === "■ " ? "" : p.mark || ""}${lab}${body}`);
+      }
+    });
+    return result.join("\n");
+  }
+  // 既存の「まとめを出す」処理(extra.js)に、訳したまとめを渡す。訳に時間がかかりすぎたら日本語のまま
+  LT.finishedHooks = LT.finishedHooks.map((fn) => async (text, name) => {
+    let t = text;
+    try { t = await Promise.race([localizeSummaryText(text), new Promise((r) => setTimeout(() => r(text), 20000))]); } catch (e) { console.warn("まとめを訳せませんでした", e); }
+    return fn(t, name);
+  });
+
   // app.js の差し込み口(build_ui.py が入れる)
   window.LTX = {
+    summary(body) { decorateSummary(body); },
     line(line, sp) {
       line.dataset.span = sp.id;
       line.dataset.text = sp.text;
