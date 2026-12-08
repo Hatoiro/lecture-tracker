@@ -3,7 +3,7 @@
 /* ---- 設定画面:翻訳の欄 ---- */
 .tr-modes { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 10px; }
 .tr-mode { display: flex; gap: 10px; align-items: flex-start; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-s, 8px); cursor: pointer; }
-.tr-mode.on { border-color: var(--line-strong); background: var(--tint); }
+.tr-mode.on { border-color: color-mix(in srgb, var(--accent, #D97706) 55%, transparent); background: var(--accent-soft, var(--tint)); box-shadow: var(--shadow-1, none); }
 .tr-mode.off { opacity: .6; cursor: default; }
 .tr-mode input { margin-top: 4px; }
 .tr-mode-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
@@ -15,7 +15,7 @@
 .tr-beta { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
   color: var(--yellow-text, #B45309); background: var(--yellow-soft, #FFFBEB); border: 1px solid currentColor; vertical-align: 2px; }
 .tr-beta-note { font-size: 12px; line-height: 1.6; margin: 0 0 8px; }
-.tr-welcome { padding: 10px 14px; margin: 0 0 10px; border-radius: var(--r-s, 8px); background: var(--tint); border-left: 3px solid var(--blue);
+.tr-welcome { padding: 10px 14px; margin: 0 0 10px; border-radius: var(--r-s, 8px); background: var(--tint); border-left: 3px solid var(--blue-text);
   color: var(--blue-text, #1D4ED8); font-size: 13px; line-height: 1.6; }
 
 /* ---- 書き起こし欄:表示の切り替えと状態 ---- */

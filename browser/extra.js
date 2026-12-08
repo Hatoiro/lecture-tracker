@@ -322,7 +322,7 @@ async function textImage(text) {
     if (l.gap) { y += lh * 0.6; continue; }
     const h = Math.round(l.px * 1.6);
     ctx.font = font(l.bold, l.px);
-    ctx.fillStyle = l.head ? "#1d4ed8" : "#111111";
+    ctx.fillStyle = l.head ? "#8c5306" : "#1e1a15";
     ctx.textBaseline = "middle";
     ctx.fillText(l.t, pad, y + h / 2);
     y += h;

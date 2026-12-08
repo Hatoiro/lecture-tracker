@@ -1,9 +1,11 @@
 /* 表示言語の切り替え(地球儀の印) */
 .ui-lang { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 4px 0 10px; border: 1px solid var(--line-strong);
-  border-radius: var(--r-s, 8px); background: var(--panel); color: var(--text); cursor: pointer; flex: none; }
+  border-radius: var(--r-s, 8px); background: var(--raised, var(--panel)); color: var(--text); cursor: pointer; flex: none; box-shadow: var(--edge, none), var(--shadow-1, none); }
 .ui-lang select { border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; height: 32px; padding: 0 4px; cursor: pointer; }
-.ui-lang select:focus-visible { outline: 2px solid var(--blue, #2563EB); outline-offset: 2px; border-radius: 4px; }
+.ui-lang select:focus-visible { outline: 2px solid var(--focus, #2563EB); outline-offset: 2px; border-radius: 4px; }
 .setup-brand .ui-lang { margin-left: auto; }
 /* CSS で書いてある日本語(app.css)を、英語の時だけ差し替える */
 html[lang="en"] .feed-group.link::after { content: "  View summary"; }
 html[lang="en"] .tr-mode-en { display: none; }
+/* 英語の時だけ:小さな見出しを大文字の字間広めに(和文には大文字がないので英語だけ) */
+html[lang="en"] .left-bottom h2, html[lang="en"] .drawer-sec h3 { text-transform: uppercase; letter-spacing: .1em; font-size: 11.5px; }
