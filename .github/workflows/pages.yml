@@ -1,3 +1,5 @@
+# 使う部品(actions)は、版の名前ではなく中身の番号(コミット)で固定している(部品が乗っ取られて書き換えられても、
+# 公開するサイトに混ざらないように)。更新する時は、番号を新しいものに差し替える
 # main に push すると、browser/ フォルダを GitHub Pages(https://<ユーザー名>.github.io/<リポジトリ名>/)に公開する
 # 最初に一度だけ:リポジトリの Settings → Pages → Source を「GitHub Actions」にする
 name: pages
@@ -19,19 +21,21 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false   # 取ってきた後は、書き込みの鍵を残さない
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: browser
       # GitHub 側で、アップロード直後に「見つからない」と一時的に失敗することがあるので、少し待ってもう一度試す
       - id: first
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
         continue-on-error: true
       - if: steps.first.outcome == 'failure'
         run: sleep 30
       - id: retry
         if: steps.first.outcome == 'failure'
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
       - id: deployment
         run: echo "page_url=${{ steps.first.outputs.page_url || steps.retry.outputs.page_url }}" >> "$GITHUB_OUTPUT"

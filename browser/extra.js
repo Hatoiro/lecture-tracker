@@ -90,8 +90,13 @@ export async function init(LT, problems) {
   const remember = el("label", "check muted remember-key");
   const rememberBox = el("input");
   rememberBox.type = "checkbox";
-  rememberBox.checked = (() => { try { return localStorage.getItem("lt-remember-key") !== "0"; } catch (e) { return true; } })();
-  remember.append(rememberBox, el("span", null, "このブラウザに保存して、次からも使う(共用のパソコンではチェックを外す。外すと、このタブを閉じた時に消えます)"));
+  // 標準は「このタブを閉じたら消す」。同じアドレス(hatoiro.github.io)の別のページからも、このブラウザに
+  // 保存したものは読めてしまうため、キーを長く置いておかない方を標準にする。
+  // 以前に「保存する」を選んだ人と、すでにキーを保存してある人は、そのまま
+  rememberBox.checked = (() => {
+    try { const v = localStorage.getItem("lt-remember-key"); return v === "1" || (v == null && !!localStorage.getItem("lt-gemini-key")); } catch (e) { return false; }
+  })();
+  remember.append(rememberBox, el("span", null, "このブラウザに保存して、次からも使う(自分専用のパソコンの時だけ。チェックしないと、このタブを閉じた時に消えます)"));
   $("su-key-input").closest(".row").after(remember);
   LT.rememberKey = rememberBox.checked;
   rememberBox.onchange = () => {

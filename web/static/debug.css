@@ -1,0 +1,37 @@
+/* 確認用ページ(/debug)の見た目。本番の画面は app.css */
+  :root {
+    --bg: #191918; --panel: #222221; --line: #3D3D3A; --text: #F2F2F2; --sub: #BDBDBD;
+    --blue: #7096F8; --green: #51B883; --yellow: #F4C83A; --red: #FF9B9B;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.7 "Noto Sans JP", system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 16px; align-items: center;
+           padding: 16px 24px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 18px; margin: 0; }
+  .pill { padding: 4px 16px; border-radius: 20px; border: 1px solid var(--line); font-weight: 700; }
+  .pill.live { color: #7DD3A6; border-color: var(--green); }
+  .pill.off { color: var(--text); }
+  .pill.paused { color: #F7D873; border-color: var(--yellow); }
+  .conn { font-size: 14px; color: var(--sub); }
+  .page { font: 700 24px "Noto Sans Mono", monospace; }
+  main { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 24px; padding: 24px; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 24px; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px 24px; border-bottom: 1px solid #2E2E2C; }
+  button, input { font: inherit; }
+  button { height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid #5C5C58;
+           background: #2B2B29; color: var(--text); font-weight: 700; cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 4px solid #FFD43D; outline-offset: 2px; box-shadow: 0 0 0 2px #000; }
+  input[type=number] { width: 88px; height: 44px; border-radius: 8px; border: 1px solid #5C5C58;
+                       background: #191918; color: var(--text); padding: 0 8px; }
+  #feed { max-height: 70vh; overflow-y: auto; }
+  .span { padding: 8px 0 16px; border-top: 1px solid #2E2E2C; }
+  .meta { font-size: 14px; color: #A3A3A3; display: flex; gap: 16px; flex-wrap: wrap; }
+  .tag { font-weight: 700; color: #C5D7FB; }
+  .tag.off { color: var(--sub); }
+  #log { font-size: 14px; color: var(--sub); max-height: 70vh; overflow-y: auto; }
+  #log div { padding: 4px 0; border-top: 1px solid #2E2E2C; }
+  .warn { color: var(--red); }
+.center { align-self: center; }

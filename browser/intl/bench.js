@@ -6,6 +6,11 @@ import { LANGS, OPUS_LANGS } from "./config.js";
 import { BuiltinEngine, GeminiEngine, OpusEngine, translateSpan } from "./engines.js";
 import { findTerms, glossaryCandidates, isGlossaryTerm, parseNotesMd } from "./extract.js";
 
+// ほかのサイトの中に埋め込まれて(iframe)動くことは許さない(押し間違いを誘う攻撃を防ぐ。本体の main.js と同じ)
+if (window.top !== window.self) {
+  document.body.textContent = "このページは、ほかのページの中では使えません。直接開いてください。";
+  throw new Error("framed");
+}
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const KEY_ITEM = "lt-gemini-key";

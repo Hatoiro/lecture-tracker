@@ -108,7 +108,7 @@ def build_html():
     s = sub(s, '<p class="muted" id="su-engine">音声は、このパソコンの中だけで文字にします(外へは送りません)。</p>',
                '<p class="muted" id="su-engine">音声は、このブラウザの中だけで文字にします(外へは送りません)。</p>', n)
     s = sub(s, '<p class="muted" id="su-key-note">このパソコンの lecture-tracker フォルダの .env にだけ保存します(あなた以外は読めない権限)。画面には表示しません。</p>',
-               '<p class="muted" id="su-key-note">このブラウザの中にだけ保存します(このパソコン・このブラウザ以外からは使えません)。画面には表示しません。'
+               '<p class="muted" id="su-key-note">キーはこのブラウザの中にだけ置き、Google(Gemini)以外には送りません。画面には表示しません。標準では、このタブを閉じると消えます。'
                '<a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio</a> で無料で作れます。</p>', n)
     # デモ(録音しない):カードの上に、控えめな1行で
     s = sub(s, '    <div class="setup-card">', '''    <section class="demo-box" aria-labelledby="su-demo-title">

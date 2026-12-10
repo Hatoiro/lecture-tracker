@@ -59,12 +59,22 @@ const excluded = (node) => {
   return !el || !!el.closest(EXCLUDE);
 };
 
+// 画面から外れた文字の「元の文字」は捨てる(書き起こしの一覧は何度も作り直すので、英語のまま長い授業を続けると、
+// 外れた部品を覚え続けてメモリが増えていくため)
+let sinceSweep = 0;
+function sweep() {
+  if (++sinceSweep < 2000) return;
+  sinceSweep = 0;
+  for (const n of originals.keys()) if (n !== "title" && !n.isConnected) originals.delete(n);
+  for (const e of attrOriginals.keys()) if (!e.isConnected) attrOriginals.delete(e);
+}
 function doText(node) {
   if (excluded(node)) return;
   const v = translate(node.data);
   if (v == null || v === node.data) return;
   originals.set(node, node.data);
   node.data = v;
+  sweep();
 }
 function doAttrs(el) {
   if (el.closest(EXCLUDE)) return;
@@ -77,6 +87,7 @@ function doAttrs(el) {
     o[a] = cur;
     attrOriginals.set(el, o);
     el.setAttribute(a, v);
+    sweep();
   }
 }
 function walk(root) {

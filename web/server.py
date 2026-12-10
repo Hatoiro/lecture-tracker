@@ -35,16 +35,42 @@ def _hostname(value):
 
 
 def local_request_ok(headers):
-    """このパソコンの中のページからの通信だけを通す。
-    Host が 127.0.0.1 / localhost 以外(DNS リバインディング:悪意のあるサイトが自分のドメインをこのパソコンに向ける攻撃)や、
-    別のサイトの Origin からの操作は断る"""
-    if _hostname(headers.get("host")) not in LOOPBACK:
+    """この画面(同じアドレス・同じポート)からの通信だけを通す。次のものは断る:
+    ・Host が 127.0.0.1 / localhost 以外(DNS リバインディング:悪意のあるサイトが自分のドメインをこのパソコンに向ける攻撃)
+    ・別のサイトからの通信(Sec-Fetch-Site が cross-site / same-site。同じパソコンの別のポートの画面も含む)
+    ・Origin が別のサイト、または "null"(サンドボックスの iframe などで出どころを隠した通信。
+      以前は通していたため、どのサイトからでも書き起こしを受け取れてしまっていた)"""
+    host = headers.get("host") or ""
+    if _hostname(host) not in LOOPBACK:
+        return False
+    site = (headers.get("sec-fetch-site") or "").lower()
+    if site and site not in ("same-origin", "none"):
         return False
     origin = headers.get("origin")
-    if origin and origin != "null":
-        if _hostname(urlparse(origin).netloc) not in LOOPBACK or urlparse(origin).netloc != headers.get("host"):
+    if origin is not None:
+        try:
+            o = urlparse(origin)
+        except ValueError:
+            return False
+        if o.scheme not in ("http", "https") or _hostname(o.netloc) not in LOOPBACK or o.netloc != host:
             return False
     return True
+
+
+def security_headers(host):
+    """すべての返事に付ける安全のための設定(画面のプログラムは、このサーバーのファイルだけを動かす)"""
+    return {
+        "Content-Security-Policy": (
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
+            f"connect-src 'self' ws://{host}; font-src 'self' data:; object-src 'none'; base-uri 'none'; "
+            "form-action 'none'; frame-ancestors 'none'"),
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",                       # 別のサイトに埋め込ませない(クリックジャッキング対策)
+        "Referrer-Policy": "no-referrer",
+        "Cross-Origin-Opener-Policy": "same-origin",
+        "Cross-Origin-Resource-Policy": "same-origin",   # 別のサイトから画像などを読み込ませない
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",   # 録音は Python 側でする(画面はマイクを使わない)
+    }
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -168,12 +194,26 @@ def create_app(session=None, info=None, mic=None, on_finished=None, launcher=Non
     @app.middleware("http")
     async def guard(request: Request, call_next):
         p = request.url.path
+        host = request.headers.get("host") or ""
+
+        def deny(body, code):
+            r = JSONResponse(body, status_code=code)
+            r.headers.update(security_headers(host))
+            return r
         # このパソコンの中のページからだけ使える(別のサイトや、DNS リバインディングで読まれ・操作されないように)
         if not local_request_ok(request.headers):
-            return JSONResponse({"error": "forbidden"}, status_code=403)
+            return deny({"error": "forbidden"}, 403)
+        # 操作(POST)は JSON だけ受け付ける。フォームや text/plain など、ブラウザが確認なしに
+        # 別のサイトから送れる形の通信では、操作できないようにする(PDF の追加だけはファイルそのものを送る)
+        if request.method not in ("GET", "HEAD", "OPTIONS") and p != "/api/setup/upload":
+            ct = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+            if ct != "application/json":
+                return deny({"error": "unsupported_media_type"}, 415)
         if session is None and p.startswith("/api/") and not p.startswith("/api/setup"):
-            return JSONResponse({"error": "not_started"}, status_code=409)
+            return deny({"error": "not_started"}, 409)
         resp = await call_next(request)
+        for k, v in security_headers(host).items():
+            resp.headers.setdefault(k, v)
         # 画面のプログラム(html/js/css)と状態は、ブラウザに古いものを使い回させない
         # (更新したのに古い app.js が残って、ボタンが反応しなくなるのを防ぐ)
         if (p == "/" or p.startswith("/static") or p.startswith("/api/")) and "cache-control" not in resp.headers:

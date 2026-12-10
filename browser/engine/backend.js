@@ -335,7 +335,7 @@ class Backend {
     if (!k) { try { k = sessionStorage.getItem(KEY_ITEM) || ""; } catch (e) { /* 使えない */ } }
     return k.trim();
   }
-  saveKey(key, remember = this.rememberKey !== false) {
+  saveKey(key, remember = this.rememberKey === true) {
     key = (key || "").trim();
     ls.set(KEY_ITEM, null);
     try { sessionStorage.removeItem(KEY_ITEM); } catch (e) { /* 使えない */ }
@@ -569,7 +569,7 @@ class Backend {
       try { return json({ path: await this.addPdf(q.get("name") || "slides.pdf", body) }); } catch (e) { return json({ error: e.message }, 400); }
     }
     if (p === "/api/setup/key") {
-      try { this.saveKey(body.key, body.remember == null ? this.rememberKey !== false : !!body.remember); return json({ result: "ok" }); } catch (e) { return json({ error: e.message }, 400); }
+      try { this.saveKey(body.key, body.remember == null ? this.rememberKey === true : !!body.remember); return json({ result: "ok" }); } catch (e) { return json({ error: e.message }, 400); }
     }
     if (p === "/api/setup/demo") {
       const [result, error] = await this.startDemo();
